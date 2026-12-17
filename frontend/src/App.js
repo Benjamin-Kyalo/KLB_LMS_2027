@@ -1,0 +1,99 @@
+import React from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import BackToTop from "./components/common/BackToTop";
+import ProtectedRoute from "./components/common/ProtectedRoute";
+import SkipLink from "./components/common/SkipLink";
+import Footer from "./components/layout/Footer";
+import Header from "./components/layout/Header";
+import { useAuth } from "./context/AuthContext";
+import AboutKLBLearn from "./pages/AboutKLBLearn";
+import Contact from "./pages/Contact";
+import ForLearners from "./pages/ForLearners";
+import ForParents from "./pages/ForParents";
+import ForSchools from "./pages/ForSchools";
+import ForTVET from "./pages/ForTVET";
+import ForTeachers from "./pages/ForTeachers";
+import HelpSupport from "./pages/HelpSupport";
+import HomePage from "./pages/HomePage";
+import LearningResources from "./pages/LearningResources";
+import NotFound from "./pages/NotFound";
+import PasswordRecovery from "./pages/auth/PasswordRecovery";
+import SignIn from "./pages/auth/SignIn";
+import Portal, { defaultPortalPath } from "./portals/Portal";
+
+function PortalRedirect() {
+  const { user, loading } = useAuth();
+  if (loading) return <p className="notice">Loading…</p>;
+  return <Navigate to={user ? defaultPortalPath(user.role) : "/signin"} replace />;
+}
+
+function App() {
+  return (
+    <>
+      <SkipLink />
+      <Header />
+      <main id="main-content">
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/about" element={<AboutKLBLearn />} />
+          <Route path="/learning-resources" element={<LearningResources />} />
+          <Route path="/for-schools" element={<ForSchools />} />
+          <Route path="/for-teachers" element={<ForTeachers />} />
+          <Route path="/for-learners" element={<ForLearners />} />
+          <Route path="/for-parents" element={<ForParents />} />
+          <Route path="/for-tvet" element={<ForTVET />} />
+          <Route path="/help-support" element={<HelpSupport />} />
+          <Route path="/contact" element={<Contact />} />
+          <Route path="/signin" element={<SignIn />} />
+          <Route path="/password-recovery" element={<PasswordRecovery />} />
+          <Route path="/portal" element={<PortalRedirect />} />
+          <Route
+            path="/portal/learner/*"
+            element={
+              <ProtectedRoute roles={["learner"]}>
+                <Portal role="learner" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/portal/teacher/*"
+            element={
+              <ProtectedRoute roles={["teacher"]}>
+                <Portal role="teacher" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/portal/parent/*"
+            element={
+              <ProtectedRoute roles={["parent"]}>
+                <Portal role="parent" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/portal/school/*"
+            element={
+              <ProtectedRoute roles={["school_admin"]}>
+                <Portal role="school_admin" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/portal/admin/*"
+            element={
+              <ProtectedRoute roles={["admin"]}>
+                <Portal role="admin" />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </main>
+      <Footer />
+      <BackToTop />
+    </>
+  );
+}
+
+export default App;
