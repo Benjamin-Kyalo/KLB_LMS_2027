@@ -1,4 +1,4 @@
-from django.urls import path
+﻿from django.urls import path
 
 from . import views
 
@@ -54,12 +54,27 @@ urlpatterns = [
     # KLB administration portal
     path("admin/dashboard/", views.AdminDashboardView.as_view(), name="admin-dashboard"),
     path("admin/institutions/", views.AdminInstitutionsView.as_view(), name="admin-institutions"),
+    path("admin/institutions/<int:pk>/", views.AdminInstitutionDetailView.as_view(), name="admin-institution-detail"),
     path("admin/users/", views.AdminUsersView.as_view(), name="admin-users"),
     path("admin/users/<int:pk>/", views.AdminUserDetailView.as_view(), name="admin-user-detail"),
     path("admin/curriculum/", views.AdminCurriculumView.as_view(), name="admin-curriculum"),
+    path("admin/curriculum/<int:pk>/", views.AdminCurriculumDetailView.as_view(), name="admin-curriculum-detail"),
     path("admin/digital-library/", views.AdminDigitalLibraryView.as_view(), name="admin-digital-library"),
+    path("admin/digital-library/<int:pk>/", views.AdminDigitalLibraryDetailView.as_view(), name="admin-digital-library-detail"),
+    path("admin/courses/", views.AdminCoursesView.as_view(), name="admin-courses"),
+    path("admin/courses/<int:pk>/", views.AdminCourseDetailView.as_view(), name="admin-course-detail"),
+    path("admin/enrolments/", views.AdminEnrollmentsView.as_view(), name="admin-enrolments"),
+    path("admin/enrolments/<int:pk>/", views.AdminEnrollmentDetailView.as_view(), name="admin-enrolment-detail"),
     path("admin/learning-content/", views.AdminLearningContentView.as_view(), name="admin-learning-content"),
+    path("admin/learning-content/<int:pk>/", views.AdminLearningContentDetailView.as_view(), name="admin-learning-content-detail"),
+    path("admin/assignments/", views.AdminAssignmentsView.as_view(), name="admin-assignments"),
+    path("admin/assignments/<int:pk>/", views.AdminAssignmentDetailView.as_view(), name="admin-assignment-detail"),
     path("admin/assessments/", views.AdminAssessmentsView.as_view(), name="admin-assessments"),
+    path("admin/assessments/<int:pk>/", views.AdminAssessmentDetailView.as_view(), name="admin-assessment-detail"),
+    path("admin/results/", views.AdminResultsView.as_view(), name="admin-results"),
+    path("admin/results/<int:pk>/", views.AdminResultDetailView.as_view(), name="admin-result-detail"),
     path("admin/parent-links/", views.AdminParentLinksView.as_view(), name="admin-parent-links"),
+    path("admin/parent-links/<int:pk>/", views.AdminParentLinkDetailView.as_view(), name="admin-parent-link-detail"),
     path("admin/activity-logs/", views.AdminActivityLogsView.as_view(), name="admin-activity-logs"),
+    path("admin/activity-logs/<int:pk>/", views.AdminActivityLogDetailView.as_view(), name="admin-activity-log-detail"),
 ]

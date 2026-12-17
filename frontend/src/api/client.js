@@ -1,4 +1,4 @@
-const API_BASE = process.env.REACT_APP_API_BASE_URL || "http://127.0.0.1:8000";
+﻿const API_BASE = process.env.REACT_APP_API_BASE_URL || "http://127.0.0.1:8000";
 const TOKEN_KEY = "klb_lms_token";
 
 export function getToken() {
@@ -48,9 +48,15 @@ async function request(path, options = {}) {
     const detail =
       data?.detail ||
       data?.error ||
+      (data && typeof data === "object" && !Array.isArray(data)
+        ? Object.entries(data)
+            .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(" ") : String(v)}`)
+            .join(" ")
+        : null) ||
       "Something went wrong while completing your request. Try again. If the problem continues, contact support.";
     const error = new Error(Array.isArray(detail) ? detail.join(" ") : String(detail));
     error.status = response.status;
+    error.data = data;
     throw error;
   }
 
@@ -63,4 +69,5 @@ export const api = {
     request(path, { method: "POST", body: body instanceof FormData ? body : JSON.stringify(body), ...options }),
   put: (path, body) => request(path, { method: "PUT", body: JSON.stringify(body) }),
   patch: (path, body) => request(path, { method: "PATCH", body: JSON.stringify(body) }),
+  delete: (path) => request(path, { method: "DELETE" }),
 };

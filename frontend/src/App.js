@@ -1,5 +1,5 @@
 import React from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import BackToTop from "./components/common/BackToTop";
 import ProtectedRoute from "./components/common/ProtectedRoute";
 import SkipLink from "./components/common/SkipLink";
@@ -28,10 +28,13 @@ function PortalRedirect() {
 }
 
 function App() {
+  const location = useLocation();
+  const isPortal = location.pathname.startsWith("/portal");
+
   return (
     <>
       <SkipLink />
-      <Header />
+      {!isPortal ? <Header /> : null}
       <main id="main-content">
         <Routes>
           <Route path="/" element={<HomePage />} />
@@ -90,8 +93,8 @@ function App() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
-      <Footer />
-      <BackToTop />
+      {!isPortal ? <Footer /> : null}
+      {!isPortal ? <BackToTop /> : null}
     </>
   );
 }

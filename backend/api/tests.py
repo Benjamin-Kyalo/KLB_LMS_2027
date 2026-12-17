@@ -180,6 +180,31 @@ class KLBApiJourneyTests(TestCase):
         enrollment = Enrollment.objects.get(learner=self.learner, course=self.course)
         self.assertEqual(enrollment.progress_percentage, 100)
 
+    def test_admin_dashboard_returns_chart_data(self):
+        self.authenticate("admin@example.com", "AdminPass123")
+        response = self.client.get("/api/admin/dashboard/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        for key in (
+            "institutions",
+            "users",
+            "courses",
+            "published_courses",
+            "resources",
+            "published_resources",
+            "enrolments",
+            "assignments",
+            "assessments",
+            "parent_links",
+            "activity_logs",
+        ):
+            self.assertIn(key, response.data)
+        self.assertEqual(len(response.data["users_by_role"]), 5)
+        self.assertEqual(sum(row["count"] for row in response.data["users_by_role"]), 4)
+        self.assertEqual(len(response.data["activity_trend"]), 7)
+        self.assertEqual(
+            response.data["users_by_role"][0]["role"], User.Role.ADMIN
+        )
+
     def test_session_and_signout(self):
         self.authenticate("learner@example.com", "LearnerPass123")
         session = self.client.get("/api/auth/session/")

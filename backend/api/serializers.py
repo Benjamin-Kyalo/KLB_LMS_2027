@@ -1,4 +1,4 @@
-from django.contrib.auth import get_user_model
+﻿from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
 from learning.models import (
@@ -117,19 +117,21 @@ class ResourceSerializer(serializers.ModelSerializer):
 
 class EnrollmentSerializer(serializers.ModelSerializer):
     course_detail = CourseSerializer(source="course", read_only=True)
+    learner_name = serializers.CharField(source="learner.full_name", read_only=True)
 
     class Meta:
         model = Enrollment
         fields = (
             "id",
             "learner",
+            "learner_name",
             "course",
             "course_detail",
             "status",
             "progress_percentage",
             "enrolled_at",
         )
-        read_only_fields = ("learner", "status", "progress_percentage", "enrolled_at")
+        read_only_fields = ("enrolled_at",)
 
 
 class ActivitySerializer(serializers.ModelSerializer):
@@ -154,10 +156,11 @@ class ActivitySerializer(serializers.ModelSerializer):
 
 class ActivityCompletionSerializer(serializers.ModelSerializer):
     activity_title = serializers.CharField(source="activity.title", read_only=True)
+    learner_name = serializers.CharField(source="learner.full_name", read_only=True)
 
     class Meta:
         model = ActivityCompletion
-        fields = ("id", "activity", "activity_title", "completed_at")
+        fields = ("id", "learner", "learner_name", "activity", "activity_title", "completed_at")
         read_only_fields = ("completed_at",)
 
 
@@ -179,17 +182,20 @@ class AssignmentSerializer(serializers.ModelSerializer):
             "teacher",
             "teacher_name",
         )
-        read_only_fields = ("teacher", "teacher_name", "course_title")
+        read_only_fields = ("teacher_name", "course_title")
 
 
 class StudentAssignmentSerializer(serializers.ModelSerializer):
     assignment_detail = AssignmentSerializer(source="assignment", read_only=True)
     submission_file_url = serializers.SerializerMethodField()
+    learner_name = serializers.CharField(source="learner.full_name", read_only=True)
 
     class Meta:
         model = StudentAssignment
         fields = (
             "id",
+            "learner",
+            "learner_name",
             "assignment",
             "assignment_detail",
             "status",
@@ -201,7 +207,6 @@ class StudentAssignmentSerializer(serializers.ModelSerializer):
             "submitted_at",
             "reviewed_at",
         )
-        read_only_fields = ("status", "grade", "feedback", "submitted_at", "reviewed_at")
 
     def get_submission_file_url(self, obj):
         request = self.context.get("request")
@@ -235,16 +240,19 @@ class AssessmentSerializer(serializers.ModelSerializer):
             "teacher",
             "teacher_name",
         )
-        read_only_fields = ("teacher", "teacher_name", "course_title")
+        read_only_fields = ("teacher_name", "course_title")
 
 
 class StudentAssessmentSerializer(serializers.ModelSerializer):
     assessment_detail = AssessmentSerializer(source="assessment", read_only=True)
+    learner_name = serializers.CharField(source="learner.full_name", read_only=True)
 
     class Meta:
         model = StudentAssessment
         fields = (
             "id",
+            "learner",
+            "learner_name",
             "assessment",
             "assessment_detail",
             "status",
@@ -255,23 +263,18 @@ class StudentAssessmentSerializer(serializers.ModelSerializer):
             "submitted_at",
             "marked_at",
         )
-        read_only_fields = (
-            "status",
-            "score",
-            "feedback",
-            "attempt_number",
-            "submitted_at",
-            "marked_at",
-        )
 
 
 class ResultSerializer(serializers.ModelSerializer):
     course_title = serializers.CharField(source="course.title", read_only=True)
+    learner_name = serializers.CharField(source="learner.full_name", read_only=True)
 
     class Meta:
         model = Result
         fields = (
             "id",
+            "learner",
+            "learner_name",
             "course",
             "course_title",
             "title",
@@ -279,8 +282,9 @@ class ResultSerializer(serializers.ModelSerializer):
             "feedback",
             "released",
             "released_at",
+            "created_at",
         )
-        read_only_fields = ("released", "released_at")
+        read_only_fields = ("created_at",)
 
 
 class ParentLinkSerializer(serializers.ModelSerializer):
@@ -308,9 +312,47 @@ class AuditLogSerializer(serializers.ModelSerializer):
     class Meta:
         model = AuditLog
         fields = ("id", "actor", "actor_name", "action", "details", "created_at")
+        read_only_fields = ("created_at",)
 
 
 class UserUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ("full_name", "role", "institution", "is_active")
+
+
+class AdminUserWriteSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, required=False, allow_blank=False)
+
+    class Meta:
+        model = User
+        fields = (
+            "id",
+            "email",
+            "full_name",
+            "role",
+            "institution",
+            "is_active",
+            "is_staff",
+            "password",
+        )
+        read_only_fields = ("id",)
+
+    def create(self, validated_data):
+        password = validated_data.pop("password", None)
+        user = User(**validated_data)
+        if password:
+            user.set_password(password)
+        else:
+            user.set_unusable_password()
+        user.save()
+        return user
+
+    def update(self, instance, validated_data):
+        password = validated_data.pop("password", None)
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        if password:
+            instance.set_password(password)
+        instance.save()
+        return instance

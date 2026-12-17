@@ -67,10 +67,10 @@ Django ORM migrations are the only schema mechanism. The earlier `backend/init-d
 | `npm install` | Completed; pinned `react-scripts@5.0.1` and `react-router-dom@7.18.8` |
 | `npm run build` | Compiled successfully with React Scripts |
 | `npm start` | Dev server compiled and served the app at `http://localhost:3000` |
-| Browser smoke check | Home page rendered with no console errors; KLB admin sign-in redirected to `/portal/admin` and dashboard data loaded |
+| Browser smoke check | Public site and all five role dashboards rendered with no console errors; KLB admin dashboard data loaded; collapsible grouped sidebar, search auto-expand and portal-only chrome verified; public header/footer hidden inside `/portal/*` |
 | `npm audit --omit=dev --audit-level=high` | `found 0 vulnerabilities` |
 | `python manage.py check` | 0 issues |
-| `python manage.py test` | 9 API journey tests passed |
+| `python manage.py test` | 10 API journey tests passed |
 | File scan | No `.ts`, `.tsx`, `.php`, `styled-components`, `axios` or `responsivevoice` imports in active source |
 | Asset scan | Brand assets are valid PNG files; added KLB photographs are valid JPEG/PNG files with source register and accurate alt text |
 

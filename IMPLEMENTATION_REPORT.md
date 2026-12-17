@@ -141,6 +141,10 @@ Admin areas without confirmed data show the approved role guidance rather than i
 - Semantic landmarks, skip link, labelled forms and keyboard-accessible controls
 - No gradients, glassmorphism, fake badges, invented statistics, repetitive decorative widgets or scroll-jacking
 - Official KLB site photographs used in the home hero, KLB section, About KLB Learn and For Schools; no generic stock imagery
+- Portal dashboards use Mazer-inspired cards, charts and tables adapted to KLB branding in plain CSS; every dashboard stat and detail row links to its section
+- Portal navigation is grouped into collapsible labelled subgroups with a live sidebar search directly above Dashboard; the active section's group opens by default, search expands all matching groups, and empty groups disappear as the search narrows
+- Portal text and navigation use Mazer's high-contrast palette (#25396f links and group labels, #435ebe active background, #f0f1f5 hover, #7c8db5 icon dots) on white
+- Portal routes use a dedicated portal chrome only: the public site header, footer and back-to-top control are hidden inside `/portal/*`, with a Public site link in the portal topbar
 
 ## 5. Environment and credentials
 
@@ -161,13 +165,14 @@ The project `.env` contains database settings and the local role credentials. `f
 | `python manage.py check` | Passed — 0 issues |
 | `python manage.py makemigrations users learning` | Created required migrations |
 | `python manage.py migrate` | Applied all migrations |
-| `python manage.py test` | 9 tests passed |
+| `python manage.py test` | 10 tests passed |
 | `python manage.py seed_accounts --sample-data` | Created/updated 5 role accounts and demo records |
 | Seeded-account API smoke check | All 5 roles signed in and reached their role dashboard |
 | `npm install` | Completed with pinned `react-scripts@5.0.1` and `react-router-dom@7.18.8` |
 | `npm run build` | Compiled successfully |
 | `npm start` | Dev server compiled and served the app at `http://localhost:3000` |
-| Browser smoke check | Home page rendered with no console errors; KLB admin sign-in reached `/portal/admin` and loaded dashboard data |
+| Browser smoke check | Public site and all five role dashboards rendered with no console errors; grouped sidebar search, dashboard charts, clickable links and portal-only chrome verified |
+| Admin chart data test | `/api/admin/dashboard/` returns role counts, seven-day activity trend and content status without new dependencies |
 | `npm audit --omit=dev --audit-level=high` | `found 0 vulnerabilities` |
 | PNG validation | `klb-favicon.png`, `klb-logo-full.png` and `klb-logo.png` are valid PNG files |
 | Image asset validation | `klb-printing-press.jpg`, `menengai-high-school.jpg` and `rapida.png` are valid image files copied from KLB's official website; sources and approval status are recorded in `IMAGE_ASSET_REGISTER.md` |

@@ -202,13 +202,13 @@ Authentication uses DRF tokens. Send `Authorization: Token <token>` after sign-i
 
 - `python manage.py check` — passed with no issues.
 - `python manage.py migrate` — applied all migrations to `LMS_2027`.
-- `python manage.py test` — 9 API journey tests passed.
+- `python manage.py test` — 10 API journey tests passed.
 - `python manage.py seed_accounts --sample-data` — created/updated the five role accounts and demo records.
 - Seeded-account smoke check — all five roles signed in and reached their role dashboard.
 - `npm install` — completed with `react-scripts@5.0.1` and `react-router-dom@7.18.8` pinned.
 - `npm run build` — compiled successfully.
 - `npm start` — dev server compiled and served the app.
-- Browser smoke check — home page rendered with no console errors; KLB admin sign-in reached `/portal/admin` and loaded dashboard data.
+- Browser smoke check — public home page and all five role dashboards rendered with no console errors. Portal sidebars show collapsible grouped navigation with a live section search above Dashboard; group toggles, expanded-by-default active group, search auto-expand and Enter navigation verified. Role dashboards show overview charts; the KLB admin dashboard shows activity, users-by-role and content-status charts. Public site header and footer are hidden inside `/portal/*`.
 - `npm audit --omit=dev --audit-level=high` — `found 0 vulnerabilities`.
 - Official KLB brand PNG and site photograph assets verified as real PNG/JPEG files.
 - Production build repeated after adding official KLB photographs.

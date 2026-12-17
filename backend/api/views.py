@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from django.contrib.auth import authenticate
 from django.db.models import Count, Q
@@ -49,6 +49,7 @@ from .serializers import (
     SubjectSerializer,
     UserSerializer,
     UserUpdateSerializer,
+    AdminUserWriteSerializer,
 )
 
 
@@ -850,19 +851,50 @@ class SchoolEnrollmentsView(generics.ListAPIView):
 # ---------------------------------------------------------------------------
 
 
+def _admin_log(request, action, details=None):
+    AuditLog.objects.create(actor=request.user, action=action, details=details or {})
+
+
 class AdminDashboardView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         require_roles(request.user, User.Role.ADMIN)
+        today = timezone.localdate()
+        role_counts = {
+            row["role"]: row["count"]
+            for row in User.objects.values("role").annotate(count=Count("id"))
+        }
+        users_by_role = [
+            {"role": value, "label": label, "count": role_counts.get(value, 0)}
+            for value, label in User.Role.choices
+        ]
+        activity_trend = []
+        for offset in range(6, -1, -1):
+            day = today - timedelta(days=offset)
+            activity_trend.append(
+                {
+                    "date": day.isoformat(),
+                    "label": day.strftime("%a %d"),
+                    "count": AuditLog.objects.filter(created_at__date=day).count(),
+                }
+            )
         return Response(
             {
                 "institutions": Institution.objects.count(),
                 "users": User.objects.count(),
                 "subjects": Subject.objects.count(),
+                "courses": Course.objects.count(),
+                "published_courses": Course.objects.filter(is_published=True).count(),
                 "resources": Resource.objects.count(),
                 "published_resources": Resource.objects.filter(is_published=True).count(),
+                "enrolments": Enrollment.objects.count(),
+                "assignments": Assignment.objects.count(),
+                "assessments": Assessment.objects.count(),
+                "parent_links": ParentLink.objects.count(),
                 "activity_logs": AuditLog.objects.count(),
+                "users_by_role": users_by_role,
+                "activity_trend": activity_trend,
             }
         )
 
@@ -873,35 +905,64 @@ class AdminInstitutionsView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         require_roles(self.request.user, User.Role.ADMIN)
-        return Institution.objects.all()
+        return Institution.objects.all().order_by("name")
 
     def perform_create(self, serializer):
         require_roles(self.request.user, User.Role.ADMIN)
-        serializer.save()
-        AuditLog.objects.create(
-            actor=self.request.user,
-            action="Created institution",
-            details={"name": serializer.validated_data.get("name")},
-        )
+        obj = serializer.save()
+        _admin_log(self.request, "Created institution", {"id": obj.id, "name": obj.name})
 
 
-class AdminUsersView(generics.ListAPIView):
-    serializer_class = UserSerializer
+class AdminInstitutionDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = InstitutionSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Institution.objects.all()
+
+    def perform_update(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Updated institution", {"id": obj.id, "name": obj.name})
+
+    def perform_destroy(self, instance):
+        require_roles(self.request.user, User.Role.ADMIN)
+        _admin_log(self.request, "Deleted institution", {"id": instance.id, "name": instance.name})
+        instance.delete()
+
+
+class AdminUsersView(generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
         require_roles(self.request.user, User.Role.ADMIN)
-        return User.objects.all()
+        return User.objects.all().select_related("institution").order_by("full_name")
+
+    def get_serializer_class(self):
+        return AdminUserWriteSerializer if self.request.method == "POST" else UserSerializer
+
+    def perform_create(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        user = serializer.save()
+        _admin_log(self.request, "Created user", {"id": user.id, "email": user.email, "role": user.role})
 
 
-class AdminUserDetailView(generics.RetrieveUpdateAPIView):
-    serializer_class = UserUpdateSerializer
+class AdminUserDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [IsAuthenticated]
     queryset = User.objects.all()
 
-    def get_object(self):
+    def get_serializer_class(self):
+        return AdminUserWriteSerializer if self.request.method in ("PUT", "PATCH") else UserSerializer
+
+    def perform_update(self, serializer):
         require_roles(self.request.user, User.Role.ADMIN)
-        return super().get_object()
+        user = serializer.save()
+        _admin_log(self.request, "Updated user", {"id": user.id, "email": user.email, "role": user.role})
+
+    def perform_destroy(self, instance):
+        require_roles(self.request.user, User.Role.ADMIN)
+        if instance == self.request.user:
+            raise PermissionDenied("You cannot delete your own account while signed in.")
+        _admin_log(self.request, "Deleted user", {"id": instance.id, "email": instance.email})
+        instance.delete()
 
 
 class AdminCurriculumView(generics.ListCreateAPIView):
@@ -910,11 +971,28 @@ class AdminCurriculumView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         require_roles(self.request.user, User.Role.ADMIN)
-        return Subject.objects.all()
+        return Subject.objects.all().order_by("name")
 
     def perform_create(self, serializer):
         require_roles(self.request.user, User.Role.ADMIN)
-        serializer.save()
+        obj = serializer.save()
+        _admin_log(self.request, "Created subject", {"id": obj.id, "name": obj.name})
+
+
+class AdminCurriculumDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = SubjectSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Subject.objects.all()
+
+    def perform_update(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Updated subject", {"id": obj.id, "name": obj.name})
+
+    def perform_destroy(self, instance):
+        require_roles(self.request.user, User.Role.ADMIN)
+        _admin_log(self.request, "Deleted subject", {"id": instance.id, "name": instance.name})
+        instance.delete()
 
 
 class AdminDigitalLibraryView(generics.ListCreateAPIView):
@@ -923,16 +1001,88 @@ class AdminDigitalLibraryView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         require_roles(self.request.user, User.Role.ADMIN)
-        return Resource.objects.all()
+        return Resource.objects.all().select_related("subject").order_by("title")
 
     def perform_create(self, serializer):
         require_roles(self.request.user, User.Role.ADMIN)
-        serializer.save()
-        AuditLog.objects.create(
-            actor=self.request.user,
-            action="Added digital library resource",
-            details={"title": serializer.validated_data.get("title")},
-        )
+        obj = serializer.save()
+        _admin_log(self.request, "Added digital library resource", {"id": obj.id, "title": obj.title})
+
+
+class AdminDigitalLibraryDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = ResourceSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Resource.objects.all()
+
+    def perform_update(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Updated digital library resource", {"id": obj.id, "title": obj.title})
+
+    def perform_destroy(self, instance):
+        require_roles(self.request.user, User.Role.ADMIN)
+        _admin_log(self.request, "Deleted digital library resource", {"id": instance.id, "title": instance.title})
+        instance.delete()
+
+
+class AdminCoursesView(generics.ListCreateAPIView):
+    serializer_class = CourseSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        require_roles(self.request.user, User.Role.ADMIN)
+        return Course.objects.all().select_related("subject", "institution").order_by("title")
+
+    def perform_create(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Created course", {"id": obj.id, "title": obj.title})
+
+
+class AdminCourseDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = CourseSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Course.objects.all()
+
+    def perform_update(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Updated course", {"id": obj.id, "title": obj.title})
+
+    def perform_destroy(self, instance):
+        require_roles(self.request.user, User.Role.ADMIN)
+        _admin_log(self.request, "Deleted course", {"id": instance.id, "title": instance.title})
+        instance.delete()
+
+
+class AdminEnrollmentsView(generics.ListCreateAPIView):
+    serializer_class = EnrollmentSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        require_roles(self.request.user, User.Role.ADMIN)
+        return Enrollment.objects.all().select_related("learner", "course").order_by("-enrolled_at")
+
+    def perform_create(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Created enrolment", {"id": obj.id, "learner": obj.learner_id, "course": obj.course_id})
+
+
+class AdminEnrollmentDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = EnrollmentSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Enrollment.objects.all()
+
+    def perform_update(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Updated enrolment", {"id": obj.id})
+
+    def perform_destroy(self, instance):
+        require_roles(self.request.user, User.Role.ADMIN)
+        _admin_log(self.request, "Deleted enrolment", {"id": instance.id})
+        instance.delete()
 
 
 class AdminLearningContentView(generics.ListCreateAPIView):
@@ -941,20 +1091,118 @@ class AdminLearningContentView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         require_roles(self.request.user, User.Role.ADMIN)
-        return Activity.objects.all()
+        return Activity.objects.all().select_related("course", "resource").order_by("course__title", "order_number")
 
     def perform_create(self, serializer):
         require_roles(self.request.user, User.Role.ADMIN)
-        serializer.save()
+        obj = serializer.save()
+        _admin_log(self.request, "Created learning activity", {"id": obj.id, "title": obj.title})
 
 
-class AdminAssessmentsView(generics.ListAPIView):
+class AdminLearningContentDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = ActivitySerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Activity.objects.all()
+
+    def perform_update(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Updated learning activity", {"id": obj.id, "title": obj.title})
+
+    def perform_destroy(self, instance):
+        require_roles(self.request.user, User.Role.ADMIN)
+        _admin_log(self.request, "Deleted learning activity", {"id": instance.id, "title": instance.title})
+        instance.delete()
+
+
+class AdminAssignmentsView(generics.ListCreateAPIView):
+    serializer_class = AssignmentSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        require_roles(self.request.user, User.Role.ADMIN)
+        return Assignment.objects.all().select_related("course", "teacher").order_by("-due_date")
+
+    def perform_create(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Created assignment", {"id": obj.id, "title": obj.title})
+
+
+class AdminAssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = AssignmentSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Assignment.objects.all()
+
+    def perform_update(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Updated assignment", {"id": obj.id, "title": obj.title})
+
+    def perform_destroy(self, instance):
+        require_roles(self.request.user, User.Role.ADMIN)
+        _admin_log(self.request, "Deleted assignment", {"id": instance.id, "title": instance.title})
+        instance.delete()
+
+
+class AdminAssessmentsView(generics.ListCreateAPIView):
     serializer_class = AssessmentSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
         require_roles(self.request.user, User.Role.ADMIN)
-        return Assessment.objects.all()
+        return Assessment.objects.all().select_related("course", "teacher").order_by("-due_date")
+
+    def perform_create(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Created assessment", {"id": obj.id, "title": obj.title})
+
+
+class AdminAssessmentDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = AssessmentSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Assessment.objects.all()
+
+    def perform_update(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Updated assessment", {"id": obj.id, "title": obj.title})
+
+    def perform_destroy(self, instance):
+        require_roles(self.request.user, User.Role.ADMIN)
+        _admin_log(self.request, "Deleted assessment", {"id": instance.id, "title": instance.title})
+        instance.delete()
+
+
+class AdminResultsView(generics.ListCreateAPIView):
+    serializer_class = ResultSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        require_roles(self.request.user, User.Role.ADMIN)
+        return Result.objects.all().select_related("learner", "course").order_by("-created_at")
+
+    def perform_create(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Created result", {"id": obj.id, "learner": obj.learner_id})
+
+
+class AdminResultDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = ResultSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Result.objects.all()
+
+    def perform_update(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Updated result", {"id": obj.id})
+
+    def perform_destroy(self, instance):
+        require_roles(self.request.user, User.Role.ADMIN)
+        _admin_log(self.request, "Deleted result", {"id": instance.id})
+        instance.delete()
 
 
 class AdminParentLinksView(generics.ListCreateAPIView):
@@ -963,17 +1211,48 @@ class AdminParentLinksView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         require_roles(self.request.user, User.Role.ADMIN, User.Role.SCHOOL_ADMIN)
-        return ParentLink.objects.all()
+        return ParentLink.objects.all().select_related("parent", "learner").order_by("-created_at")
 
     def perform_create(self, serializer):
         require_roles(self.request.user, User.Role.ADMIN, User.Role.SCHOOL_ADMIN)
-        serializer.save(created_by=self.request.user)
+        obj = serializer.save(created_by=self.request.user)
+        _admin_log(self.request, "Created parent link", {"id": obj.id, "parent": obj.parent_id, "learner": obj.learner_id})
 
 
-class AdminActivityLogsView(generics.ListAPIView):
+class AdminParentLinkDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = ParentLinkSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = ParentLink.objects.all()
+
+    def perform_update(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN, User.Role.SCHOOL_ADMIN)
+        obj = serializer.save()
+        _admin_log(self.request, "Updated parent link", {"id": obj.id})
+
+    def perform_destroy(self, instance):
+        require_roles(self.request.user, User.Role.ADMIN, User.Role.SCHOOL_ADMIN)
+        _admin_log(self.request, "Deleted parent link", {"id": instance.id})
+        instance.delete()
+
+
+class AdminActivityLogsView(generics.ListCreateAPIView):
     serializer_class = AuditLogSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
         require_roles(self.request.user, User.Role.ADMIN)
-        return AuditLog.objects.all()
+        return AuditLog.objects.all().select_related("actor").order_by("-created_at")
+
+    def perform_create(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        serializer.save(actor=self.request.user)
+
+
+class AdminActivityLogDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = AuditLogSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = AuditLog.objects.all()
+
+    def perform_destroy(self, instance):
+        require_roles(self.request.user, User.Role.ADMIN)
+        instance.delete()
