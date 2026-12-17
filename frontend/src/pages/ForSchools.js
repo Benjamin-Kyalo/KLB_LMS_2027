@@ -1,5 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import ContentFigure from "../components/common/ContentFigure";
 import PageIntro from "../components/common/PageIntro";
 import ScrollReveal from "../components/common/ScrollReveal";
 import { schools } from "../data/copy";
@@ -39,10 +40,13 @@ export default function ForSchools() {
             <h2>{schools.arrangementsHeading}</h2>
             <p>{schools.arrangementsText}</p>
           </div>
-          <div className="aside-card">
-            <p className="aside-label">Institutional access</p>
-            <p>Contact KLB to discuss school access and implementation requirements.</p>
-          </div>
+          <ContentFigure
+            src="/assets/images/menengai-high-school.jpg"
+            alt="Learners in a school setting"
+            caption="School learners."
+            width={1024}
+            height={683}
+          />
         </div>
       </section>
 

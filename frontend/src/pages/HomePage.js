@@ -1,5 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import ContentFigure from "../components/common/ContentFigure";
 import ScrollReveal from "../components/common/ScrollReveal";
 import { home } from "../data/copy";
 
@@ -21,12 +22,16 @@ export default function HomePage() {
               </Link>
             </div>
           </div>
-          <div className="hero-panel" aria-hidden="true">
-            <p className="hero-panel-label">KLB Learn</p>
-            <p className="hero-panel-line">Resources</p>
-            <p className="hero-panel-line">Activities</p>
-            <p className="hero-panel-line">Progress</p>
-          </div>
+          {/* Interim official KLB image until KLB supplies the approved tablet hero photograph. */}
+          <ContentFigure
+            className="hero-figure"
+            src="/assets/images/menengai-high-school.jpg"
+            alt="Learners at Menengai High School"
+            caption="Learners at Menengai High School."
+            width={1024}
+            height={683}
+            loading="eager"
+          />
         </div>
       </section>
 
@@ -98,10 +103,13 @@ export default function HomePage() {
               {home.klbLink} <span aria-hidden="true">→</span>
             </Link>
           </div>
-          <div className="aside-card">
-            <p className="aside-label">Kenya Literature Bureau</p>
-            <p>Transforming lives through publishing and printing solutions.</p>
-          </div>
+          <ContentFigure
+            src="/assets/images/klb-printing-press.jpg"
+            alt="Printing press at Kenya Literature Bureau"
+            caption="Kenya Literature Bureau printing press."
+            width={1280}
+            height={853}
+          />
         </div>
       </section>
 

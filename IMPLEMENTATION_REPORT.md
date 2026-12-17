@@ -140,6 +140,7 @@ Admin areas without confirmed data show the approved role guidance rather than i
 - `prefers-reduced-motion` support
 - Semantic landmarks, skip link, labelled forms and keyboard-accessible controls
 - No gradients, glassmorphism, fake badges, invented statistics, repetitive decorative widgets or scroll-jacking
+- Official KLB site photographs used in the home hero, KLB section, About KLB Learn and For Schools; no generic stock imagery
 
 ## 5. Environment and credentials
 
@@ -163,11 +164,20 @@ The project `.env` contains database settings and the local role credentials. `f
 | `python manage.py test` | 9 tests passed |
 | `python manage.py seed_accounts --sample-data` | Created/updated 5 role accounts and demo records |
 | Seeded-account API smoke check | All 5 roles signed in and reached their role dashboard |
-| `npm install` | Completed |
+| `npm install` | Completed with pinned `react-scripts@5.0.1` and `react-router-dom@7.18.8` |
 | `npm run build` | Compiled successfully |
+| `npm start` | Dev server compiled and served the app at `http://localhost:3000` |
+| Browser smoke check | Home page rendered with no console errors; KLB admin sign-in reached `/portal/admin` and loaded dashboard data |
+| `npm audit --omit=dev --audit-level=high` | `found 0 vulnerabilities` |
 | PNG validation | `klb-favicon.png`, `klb-logo-full.png` and `klb-logo.png` are valid PNG files |
+| Image asset validation | `klb-printing-press.jpg`, `menengai-high-school.jpg` and `rapida.png` are valid image files copied from KLB's official website; sources and approval status are recorded in `IMAGE_ASSET_REGISTER.md` |
+| Post-image build check | `npm run build` compiled successfully after adding the images |
 
-No frontend unit test suite is included; the frontend was verified by a successful production build. Backend journeys are covered by Django/DRF tests.
+No frontend unit test suite is included; the frontend was verified by a successful production build, a running dev server and a browser smoke check. Backend journeys are covered by Django/DRF tests.
+
+### Dependency incident fixed
+
+Running `npm audit fix --force` had upgraded `react-scripts` to the placeholder package `0.0.0` and `react-router-dom` to v7, removing the `react-scripts` binary. `package.json` was restored with pinned versions, `node_modules` and `package-lock.json` were regenerated, the malformed development `browserslist` queries were corrected to `last 1 ... version`, `react-router-dom` was kept at v7.18.8 to clear the production advisory, and install/build/start/browser checks were repeated successfully.
 
 ## 7. Known approval gates
 
@@ -179,5 +189,6 @@ Before production launch, KLB must confirm:
 - Which product-dependent features are live and enabled
 - Parent-access role rules and lawful basis
 - SMTP/email delivery before password recovery instructions can actually be sent
+- Communications/Legal approval for the KLB site photographs and learner image permissions; the tablet hero photograph specified in the verified copy was not available, so the interim hero uses accurate school-photo alt text
 
 No commit has been created.

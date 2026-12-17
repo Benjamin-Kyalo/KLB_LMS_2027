@@ -342,7 +342,7 @@ img {
   display: grid;
   align-items: center;
   gap: clamp(2rem, 5vw, 4rem);
-  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.65fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
 }
 
 .hero-text {
@@ -351,33 +351,27 @@ img {
   font-size: 1.15rem;
 }
 
-.hero-panel {
+.hero-figure {
+  margin: 0;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-top: 5px solid var(--green);
   border-radius: var(--radius);
   background: #fff;
-  padding: 1.6rem;
   box-shadow: var(--shadow);
 }
 
-.hero-panel-label {
-  font-size: 0.8rem;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #12627f;
+.content-figure.hero-figure img {
+  height: clamp(240px, 28vw, 360px);
+  border: 0;
+  border-radius: 0;
+  object-fit: cover;
 }
 
-.hero-panel-line {
-  margin: 0;
-  padding: 0.55rem 0;
-  border-bottom: 1px solid var(--line);
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-
-.hero-panel-line:last-child {
-  border-bottom: 0;
+.content-figure.hero-figure figcaption {
+  margin-top: 0;
+  padding: 0.7rem 1rem;
+  border-top: 1px solid var(--line);
 }
 
 .section {
@@ -534,6 +528,31 @@ img {
 .aside-card p:last-child {
   margin: 0;
   font-weight: 700;
+}
+
+.content-figure {
+  margin: 0;
+  align-self: start;
+}
+
+.content-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--tint);
+}
+
+.content-figure figcaption {
+  margin-top: 0.55rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.about-figure {
+  max-width: 460px;
+  margin: 1.5rem 0 2rem;
 }
 
 .faq-list {
@@ -1149,8 +1168,8 @@ legend {
     font-size: 0.9rem;
   }
 
-  .hero-panel {
-    display: none;
+  .content-figure.hero-figure img {
+    height: 220px;
   }
 
   .feature-row,

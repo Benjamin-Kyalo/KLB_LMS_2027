@@ -100,7 +100,9 @@ KLB_LMS_2027/
     ├── package.json
     ├── public/
     │   ├── index.html
-    │   └── assets/brand/    # official KLB brand images
+    │   └── assets/
+    │       ├── brand/       # official KLB brand images
+    │       └── images/      # official KLB site photographs (pending approval)
     └── src/
         ├── App.js
         ├── index.js
@@ -203,9 +205,15 @@ Authentication uses DRF tokens. Send `Authorization: Token <token>` after sign-i
 - `python manage.py test` — 9 API journey tests passed.
 - `python manage.py seed_accounts --sample-data` — created/updated the five role accounts and demo records.
 - Seeded-account smoke check — all five roles signed in and reached their role dashboard.
-- `npm install` — completed.
+- `npm install` — completed with `react-scripts@5.0.1` and `react-router-dom@7.18.8` pinned.
 - `npm run build` — compiled successfully.
-- Official KLB PNG assets verified as real PNG files.
+- `npm start` — dev server compiled and served the app.
+- Browser smoke check — home page rendered with no console errors; KLB admin sign-in reached `/portal/admin` and loaded dashboard data.
+- `npm audit --omit=dev --audit-level=high` — `found 0 vulnerabilities`.
+- Official KLB brand PNG and site photograph assets verified as real PNG/JPEG files.
+- Production build repeated after adding official KLB photographs.
+
+Do not run `npm audit fix --force`; it previously replaced `react-scripts` with the placeholder `0.0.0` and broke `npm run build`/`npm start`. Versions are pinned in `frontend\package.json`.
 
 See `IMPLEMENTATION_REPORT.md` for the detailed change log and `STACK_COMPLIANCE.md` for stack verification.
 
@@ -218,3 +226,5 @@ Public wording is taken from the supplied verified KLB copy. Feature-dependent w
 Parent links are explicit, administrator-created records. Parent visibility is never enabled automatically for an adult learner.
 
 Before any production launch, KLB must confirm contact details, institutional statements, legal pages, account/commercial model, and which product-dependent features are live.
+
+The site now uses images copied from KLB's official website: a school photograph on the home hero and For Schools, the KLB printing press on the home page, and KLB printing equipment on About KLB Learn. They are recorded in `IMAGE_ASSET_REGISTER.md`. KLB Communications/Legal approval and learner image permissions are still required before production. The verified copy's specified tablet hero photograph has not been supplied, so the interim hero uses accurate school-photo alt text rather than claiming an image it does not show.

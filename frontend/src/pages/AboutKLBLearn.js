@@ -1,4 +1,5 @@
 import React from "react";
+import ContentFigure from "../components/common/ContentFigure";
 import PageIntro from "../components/common/PageIntro";
 import ScrollReveal from "../components/common/ScrollReveal";
 import { about } from "../data/copy";
@@ -10,6 +11,14 @@ export default function AboutKLBLearn() {
       <section className="section">
         <div className="container narrow">
           <p className="lead">{about.introText}</p>
+          <ContentFigure
+            className="about-figure"
+            src="/assets/images/rapida.png"
+            alt="Printing equipment at Kenya Literature Bureau"
+            caption="KLB printing equipment."
+            width={476}
+            height={522}
+          />
           {about.sections.map((section) => (
             <ScrollReveal className="prose-block" key={section.heading}>
               <h2>{section.heading}</h2>

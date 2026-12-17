@@ -11,13 +11,14 @@ Status: **compliant** for the current build.
 Approved files and packages:
 
 - `frontend/package.json`
-  - Runtime dependencies: `react`, `react-dom`, `react-router-dom`
-  - Build tool: `react-scripts`
+  - Runtime dependencies: `react@18.3.1`, `react-dom@18.3.1`, `react-router-dom@7.18.8`
+  - Build tool: `react-scripts@5.0.1`
   - No `axios`, `styled-components`, `responsivevoice`, TypeScript or other UI/animation libraries
 - `frontend/public/index.html`
 - `frontend/src/**/*.js`
 - `frontend/src/styles.css`
 - Official PNG brand assets in `frontend/public/assets/brand/`
+- Official KLB site photographs in `frontend/public/assets/images/` (pending Communications/Legal approval; see `IMAGE_ASSET_REGISTER.md`)
 
 All application code is JavaScript/JSX. Styling is plain CSS. API calls use the browser's built-in `fetch`.
 
@@ -63,16 +64,21 @@ Django ORM migrations are the only schema mechanism. The earlier `backend/init-d
 
 | Check | Evidence |
 | --- | --- |
+| `npm install` | Completed; pinned `react-scripts@5.0.1` and `react-router-dom@7.18.8` |
 | `npm run build` | Compiled successfully with React Scripts |
-| `npm install` | Only approved runtime dependencies plus `react-scripts` |
+| `npm start` | Dev server compiled and served the app at `http://localhost:3000` |
+| Browser smoke check | Home page rendered with no console errors; KLB admin sign-in redirected to `/portal/admin` and dashboard data loaded |
+| `npm audit --omit=dev --audit-level=high` | `found 0 vulnerabilities` |
 | `python manage.py check` | 0 issues |
 | `python manage.py test` | 9 API journey tests passed |
 | File scan | No `.ts`, `.tsx`, `.php`, `styled-components`, `axios` or `responsivevoice` imports in active source |
-| Asset scan | Brand assets are valid PNG files |
+| Asset scan | Brand assets are valid PNG files; added KLB photographs are valid JPEG/PNG files with source register and accurate alt text |
 
 ## Notes
 
 - `react-scripts` is a development/build dependency; the shipped frontend output is static JavaScript/CSS/HTML.
 - `.env` values are read by Django through a small standard-library loader in `settings.py`.
 - `frontend/.env` contains only `REACT_APP_` values that are safe to expose in the browser.
-- The npm install reported transitive dependency advisories from the React Scripts toolchain. No unapproved runtime library was added to resolve them.
+- The added photographs are static image files served from `public/`; no image library, remote image service or new runtime dependency was introduced.
+- Do **not** run `npm audit fix --force`. It previously replaced `react-scripts@5.0.1` with the placeholder `react-scripts@0.0.0`, which removed the build/start binary. Versions are now pinned in `package.json`.
+- A full `npm audit` still reports advisories in the React Scripts development toolchain. The production-only audit reports zero vulnerabilities; no unapproved runtime library was added to resolve dev-toolchain advisories.
