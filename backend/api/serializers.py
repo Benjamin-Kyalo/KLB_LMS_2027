@@ -1,4 +1,8 @@
-﻿from django.contrib.auth import get_user_model
+﻿import re
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from learning.models import (
@@ -9,16 +13,29 @@ from learning.models import (
     AuditLog,
     Course,
     Enrollment,
+    FeedbackTemplate,
+    Notification,
     ParentLink,
+    RecentItem,
     Resource,
     Result,
+    SavedFilter,
     StudentAssessment,
     StudentAssignment,
     Subject,
+    TeachingAssignment,
 )
 from users.models import Institution
 
 User = get_user_model()
+
+
+def validate_account_password(value):
+    try:
+        validate_password(value)
+    except DjangoValidationError as exc:
+        raise serializers.ValidationError(list(exc.messages))
+    return value
 
 
 class InstitutionSerializer(serializers.ModelSerializer):
@@ -26,10 +43,15 @@ class InstitutionSerializer(serializers.ModelSerializer):
         model = Institution
         fields = ("id", "name", "code", "type", "location", "is_active")
 
+    def validate_code(self, value):
+        return value.strip().upper()
+
 
 class UserSerializer(serializers.ModelSerializer):
     institution_name = serializers.CharField(source="institution.name", read_only=True)
     role_label = serializers.CharField(source="get_role_display", read_only=True)
+    initials = serializers.SerializerMethodField()
+    onboarding_completed = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -37,20 +59,52 @@ class UserSerializer(serializers.ModelSerializer):
             "id",
             "email",
             "full_name",
+            "initials",
             "role",
             "role_label",
             "institution",
             "institution_name",
             "is_active",
             "date_joined",
+            "last_login",
+            "onboarding_completed",
         )
-        read_only_fields = ("id", "date_joined", "is_active")
+        read_only_fields = ("id", "date_joined", "last_login", "is_active")
+
+    def get_initials(self, obj):
+        parts = [part for part in re.split(r"\s+", obj.full_name.strip()) if part]
+        if not parts:
+            return obj.email[:1].upper()
+        if len(parts) == 1:
+            return parts[0][:2].upper()
+        return (parts[0][0] + parts[-1][0]).upper()
+
+    def get_onboarding_completed(self, obj):
+        return obj.onboarding_completed_at is not None
 
 
 class ProfileUpdateSerializer(serializers.ModelSerializer):
+    full_name = serializers.CharField(max_length=255)
+    email = serializers.EmailField(max_length=254)
+
     class Meta:
         model = User
         fields = ("full_name", "email")
+
+    def validate_full_name(self, value):
+        cleaned = " ".join(value.split())
+        if len(cleaned) < 2:
+            raise serializers.ValidationError("Enter your full name (at least 2 characters).")
+        return cleaned
+
+    def validate_email(self, value):
+        email = value.strip().lower()
+        queryset = User.objects.filter(email__iexact=email)
+        if self.instance:
+            queryset = queryset.exclude(pk=self.instance.pk)
+        if queryset.exists():
+            raise serializers.ValidationError("An account with this email address already exists.")
+        return email
 
 
 class SubjectSerializer(serializers.ModelSerializer):
@@ -70,10 +124,14 @@ class SubjectSerializer(serializers.ModelSerializer):
             "is_active",
         )
 
+    def validate_code(self, value):
+        return value.strip().upper()
+
 
 class CourseSerializer(serializers.ModelSerializer):
     subject_name = serializers.CharField(source="subject.name", read_only=True)
     institution_name = serializers.CharField(source="institution.name", read_only=True)
+    level_label = serializers.CharField(source="get_level_display", read_only=True)
 
     class Meta:
         model = Course
@@ -86,13 +144,17 @@ class CourseSerializer(serializers.ModelSerializer):
             "institution",
             "institution_name",
             "level",
+            "level_label",
             "is_published",
+            "created_at",
         )
+        read_only_fields = ("created_at",)
 
 
 class ResourceSerializer(serializers.ModelSerializer):
     subject_name = serializers.CharField(source="subject.name", read_only=True)
     resource_type_label = serializers.CharField(source="get_resource_type_display", read_only=True)
+    level_label = serializers.CharField(source="get_level_display", read_only=True)
 
     class Meta:
         model = Resource
@@ -103,6 +165,7 @@ class ResourceSerializer(serializers.ModelSerializer):
             "resource_type",
             "resource_type_label",
             "level",
+            "level_label",
             "subject",
             "subject_name",
             "topic",
@@ -112,12 +175,15 @@ class ResourceSerializer(serializers.ModelSerializer):
             "access_conditions",
             "approval_information",
             "is_published",
+            "created_at",
         )
+        read_only_fields = ("created_at",)
 
 
 class EnrollmentSerializer(serializers.ModelSerializer):
     course_detail = CourseSerializer(source="course", read_only=True)
     learner_name = serializers.CharField(source="learner.full_name", read_only=True)
+    course_title = serializers.CharField(source="course.title", read_only=True)
 
     class Meta:
         model = Enrollment
@@ -126,6 +192,7 @@ class EnrollmentSerializer(serializers.ModelSerializer):
             "learner",
             "learner_name",
             "course",
+            "course_title",
             "course_detail",
             "status",
             "progress_percentage",
@@ -151,17 +218,33 @@ class ActivitySerializer(serializers.ModelSerializer):
             "order_number",
             "resource",
             "is_published",
+            "created_at",
         )
+        read_only_fields = ("created_at",)
 
 
 class ActivityCompletionSerializer(serializers.ModelSerializer):
     activity_title = serializers.CharField(source="activity.title", read_only=True)
     learner_name = serializers.CharField(source="learner.full_name", read_only=True)
+    course_title = serializers.CharField(source="activity.course.title", read_only=True)
+    archived_by_name = serializers.CharField(source="archived_by.full_name", read_only=True)
 
     class Meta:
         model = ActivityCompletion
-        fields = ("id", "learner", "learner_name", "activity", "activity_title", "completed_at")
-        read_only_fields = ("completed_at",)
+        fields = (
+            "id",
+            "learner",
+            "learner_name",
+            "activity",
+            "activity_title",
+            "course_title",
+            "completed_at",
+            "is_archived",
+            "archived_at",
+            "archived_by",
+            "archived_by_name",
+        )
+        read_only_fields = ("completed_at", "is_archived", "archived_at", "archived_by", "archived_by_name")
 
 
 class AssignmentSerializer(serializers.ModelSerializer):
@@ -181,14 +264,16 @@ class AssignmentSerializer(serializers.ModelSerializer):
             "is_published",
             "teacher",
             "teacher_name",
+            "created_at",
         )
-        read_only_fields = ("teacher_name", "course_title")
+        read_only_fields = ("teacher_name", "course_title", "created_at")
 
 
 class StudentAssignmentSerializer(serializers.ModelSerializer):
     assignment_detail = AssignmentSerializer(source="assignment", read_only=True)
     submission_file_url = serializers.SerializerMethodField()
     learner_name = serializers.CharField(source="learner.full_name", read_only=True)
+    archived_by_name = serializers.CharField(source="archived_by.full_name", read_only=True)
 
     class Meta:
         model = StudentAssignment
@@ -204,8 +289,22 @@ class StudentAssignmentSerializer(serializers.ModelSerializer):
             "submission_file_url",
             "grade",
             "feedback",
+            "feedback_draft",
+            "grade_draft",
+            "draft_saved_at",
             "submitted_at",
             "reviewed_at",
+            "is_archived",
+            "archived_at",
+            "archived_by",
+            "archived_by_name",
+        )
+        read_only_fields = (
+            "is_archived",
+            "archived_at",
+            "archived_by",
+            "archived_by_name",
+            "draft_saved_at",
         )
 
     def get_submission_file_url(self, obj):
@@ -239,13 +338,15 @@ class AssessmentSerializer(serializers.ModelSerializer):
             "is_published",
             "teacher",
             "teacher_name",
+            "created_at",
         )
-        read_only_fields = ("teacher_name", "course_title")
+        read_only_fields = ("teacher_name", "course_title", "created_at")
 
 
 class StudentAssessmentSerializer(serializers.ModelSerializer):
     assessment_detail = AssessmentSerializer(source="assessment", read_only=True)
     learner_name = serializers.CharField(source="learner.full_name", read_only=True)
+    archived_by_name = serializers.CharField(source="archived_by.full_name", read_only=True)
 
     class Meta:
         model = StudentAssessment
@@ -262,7 +363,12 @@ class StudentAssessmentSerializer(serializers.ModelSerializer):
             "attempt_number",
             "submitted_at",
             "marked_at",
+            "is_archived",
+            "archived_at",
+            "archived_by",
+            "archived_by_name",
         )
+        read_only_fields = ("is_archived", "archived_at", "archived_by", "archived_by_name")
 
 
 class ResultSerializer(serializers.ModelSerializer):
@@ -290,6 +396,7 @@ class ResultSerializer(serializers.ModelSerializer):
 class ParentLinkSerializer(serializers.ModelSerializer):
     parent_name = serializers.CharField(source="parent.full_name", read_only=True)
     learner_name = serializers.CharField(source="learner.full_name", read_only=True)
+    created_by_name = serializers.CharField(source="created_by.full_name", read_only=True)
 
     class Meta:
         model = ParentLink
@@ -301,18 +408,52 @@ class ParentLinkSerializer(serializers.ModelSerializer):
             "learner_name",
             "relationship",
             "is_active",
+            "created_by",
+            "created_by_name",
             "created_at",
         )
-        read_only_fields = ("created_at",)
+        read_only_fields = ("created_at", "created_by", "created_by_name")
+
+    def validate_parent(self, value):
+        if value.role != User.Role.PARENT:
+            raise serializers.ValidationError("The linked account must have the parent or guardian role.")
+        return value
+
+    def validate_learner(self, value):
+        if value.role != User.Role.LEARNER:
+            raise serializers.ValidationError("The linked account must have the learner role.")
+        return value
 
 
 class AuditLogSerializer(serializers.ModelSerializer):
     actor_name = serializers.CharField(source="actor.full_name", read_only=True)
+    actor_email = serializers.CharField(source="actor.email", read_only=True)
 
     class Meta:
         model = AuditLog
-        fields = ("id", "actor", "actor_name", "action", "details", "created_at")
-        read_only_fields = ("created_at",)
+        fields = (
+            "id",
+            "actor",
+            "actor_name",
+            "actor_email",
+            "action",
+            "entity_type",
+            "entity_id",
+            "before",
+            "after",
+            "details",
+            "ip_address",
+            "user_agent",
+            "created_at",
+        )
+        read_only_fields = (
+            "actor",
+            "actor_name",
+            "actor_email",
+            "created_at",
+            "ip_address",
+            "user_agent",
+        )
 
 
 class UserUpdateSerializer(serializers.ModelSerializer):
@@ -322,7 +463,7 @@ class UserUpdateSerializer(serializers.ModelSerializer):
 
 
 class AdminUserWriteSerializer(serializers.ModelSerializer):
-    password = serializers.CharField(write_only=True, required=False, allow_blank=False)
+    password = serializers.CharField(write_only=True, required=False, allow_blank=True, trim_whitespace=False)
 
     class Meta:
         model = User
@@ -338,8 +479,28 @@ class AdminUserWriteSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ("id",)
 
+    def validate_email(self, value):
+        email = value.strip().lower()
+        queryset = User.objects.filter(email__iexact=email)
+        if self.instance:
+            queryset = queryset.exclude(pk=self.instance.pk)
+        if queryset.exists():
+            raise serializers.ValidationError("An account with this email address already exists.")
+        return email
+
+    def validate_full_name(self, value):
+        cleaned = " ".join(value.split())
+        if len(cleaned) < 2:
+            raise serializers.ValidationError("Enter a full name (at least 2 characters).")
+        return cleaned
+
+    def validate_password(self, value):
+        if value:
+            return validate_account_password(value)
+        return value
+
     def create(self, validated_data):
-        password = validated_data.pop("password", None)
+        password = validated_data.pop("password", "")
         user = User(**validated_data)
         if password:
             user.set_password(password)
@@ -349,10 +510,124 @@ class AdminUserWriteSerializer(serializers.ModelSerializer):
         return user
 
     def update(self, instance, validated_data):
-        password = validated_data.pop("password", None)
+        password = validated_data.pop("password", "")
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         if password:
             instance.set_password(password)
         instance.save()
         return instance
+
+
+class FeedbackTemplateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FeedbackTemplate
+        fields = ("id", "title", "text", "created_at", "updated_at")
+        read_only_fields = ("created_at", "updated_at")
+
+    def validate_title(self, value):
+        cleaned = value.strip()
+        if not cleaned:
+            raise serializers.ValidationError("Enter a short title for this reusable comment.")
+        return cleaned[:120]
+
+    def validate_text(self, value):
+        cleaned = value.strip()
+        if not cleaned:
+            raise serializers.ValidationError("Enter the reusable feedback text.")
+        return cleaned
+
+
+class NotificationSerializer(serializers.ModelSerializer):
+    category_label = serializers.CharField(source="get_category_display", read_only=True)
+    actor_name = serializers.CharField(source="actor.full_name", read_only=True)
+
+    class Meta:
+        model = Notification
+        fields = (
+            "id",
+            "title",
+            "message",
+            "link",
+            "category",
+            "category_label",
+            "actor_name",
+            "is_read",
+            "read_at",
+            "created_at",
+        )
+
+
+class SavedFilterSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SavedFilter
+        fields = ("id", "entity", "name", "query", "created_at")
+        read_only_fields = ("created_at",)
+
+    def validate_name(self, value):
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise serializers.ValidationError("Enter a name for the saved filter.")
+        return cleaned[:120]
+
+    def validate_entity(self, value):
+        cleaned = value.strip()[:60]
+        if not cleaned:
+            raise serializers.ValidationError("A table name is required.")
+        return cleaned
+
+
+class RecentItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RecentItem
+        fields = ("id", "item_type", "item_id", "title", "subtitle", "link", "updated_at")
+
+
+class TeachingAssignmentSerializer(serializers.ModelSerializer):
+    teacher_name = serializers.CharField(source="teacher.full_name", read_only=True)
+    teacher_email = serializers.CharField(source="teacher.email", read_only=True)
+    course_title = serializers.CharField(source="course.title", read_only=True)
+    institution_name = serializers.CharField(source="course.institution.name", read_only=True)
+    assigned_by_name = serializers.CharField(source="assigned_by.full_name", read_only=True)
+
+    class Meta:
+        model = TeachingAssignment
+        fields = (
+            "id",
+            "teacher",
+            "teacher_name",
+            "teacher_email",
+            "course",
+            "course_title",
+            "institution_name",
+            "assigned_by",
+            "assigned_by_name",
+            "assigned_at",
+            "is_active",
+        )
+        read_only_fields = ("assigned_at", "assigned_by", "assigned_by_name")
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        institution = getattr(getattr(request, "user", None), "institution", None)
+        teacher = attrs.get("teacher", getattr(self.instance, "teacher", None))
+        course = attrs.get("course", getattr(self.instance, "course", None))
+        if teacher is None or course is None:
+            return attrs
+        if teacher.role != User.Role.TEACHER:
+            raise serializers.ValidationError({"teacher": "Select an account with the teacher role."})
+        if institution is not None:
+            if teacher.institution_id != institution.id:
+                raise serializers.ValidationError(
+                    {"teacher": "Select a teacher from your institution."}
+                )
+            if course.institution_id != institution.id:
+                raise serializers.ValidationError(
+                    {"course": "Select a class that belongs to your institution."}
+                )
+        query = TeachingAssignment.objects.filter(teacher=teacher, course=course)
+        if self.instance:
+            query = query.exclude(pk=self.instance.pk)
+        if query.exists():
+            raise serializers.ValidationError("This teacher is already assigned to that class.")
+        return attrs

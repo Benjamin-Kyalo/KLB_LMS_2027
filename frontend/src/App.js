@@ -16,8 +16,10 @@ import ForTeachers from "./pages/ForTeachers";
 import HelpSupport from "./pages/HelpSupport";
 import HomePage from "./pages/HomePage";
 import LearningResources from "./pages/LearningResources";
+import ResourceDetail from "./pages/ResourceDetail";
 import NotFound from "./pages/NotFound";
 import PasswordRecovery from "./pages/auth/PasswordRecovery";
+import ResetPassword from "./pages/auth/ResetPassword";
 import SignIn from "./pages/auth/SignIn";
 import Portal, { defaultPortalPath } from "./portals/Portal";
 
@@ -40,6 +42,7 @@ function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/about" element={<AboutKLBLearn />} />
           <Route path="/learning-resources" element={<LearningResources />} />
+          <Route path="/learning-resources/:id" element={<ResourceDetail />} />
           <Route path="/for-schools" element={<ForSchools />} />
           <Route path="/for-teachers" element={<ForTeachers />} />
           <Route path="/for-learners" element={<ForLearners />} />
@@ -49,6 +52,7 @@ function App() {
           <Route path="/contact" element={<Contact />} />
           <Route path="/signin" element={<SignIn />} />
           <Route path="/password-recovery" element={<PasswordRecovery />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/portal" element={<PortalRedirect />} />
           <Route
             path="/portal/learner/*"

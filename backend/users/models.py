@@ -2,6 +2,7 @@
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
+from django.utils import timezone
 
 
 class Institution(models.Model):
@@ -65,6 +66,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     date_joined = models.DateTimeField(auto_now_add=True)
+    onboarding_completed_at = models.DateTimeField(null=True, blank=True)
 
     objects = UserManager()
 
@@ -96,3 +98,27 @@ class User(AbstractBaseUser, PermissionsMixin):
     @property
     def is_parent(self):
         return self.role == self.Role.PARENT
+
+
+class UserSession(models.Model):
+    """One signed-in device/session. The raw token is never stored in the database."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="account_sessions")
+    key = models.CharField(max_length=64, unique=True, db_index=True)
+    remember_me = models.BooleanField(default=False)
+    ip_address = models.CharField(max_length=64, blank=True)
+    user_agent = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_seen_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField(db_index=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.user.email} session {self.pk}"
+
+    @property
+    def is_active(self):
+        return self.revoked_at is None and self.expires_at > timezone.now()

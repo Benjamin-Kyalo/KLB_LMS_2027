@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { api, clearToken, getToken, setToken } from "../api/client";
 
 const AuthContext = createContext(null);
@@ -14,10 +14,24 @@ export const PORTAL_PATHS = {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [sessionExpiry, setSessionExpiry] = useState(null);
+
+  const applySignedOut = useCallback(() => {
+    clearToken();
+    setUser(null);
+    setSessionExpiry(null);
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    const data = await api.get("/api/profile/");
+    setUser(data);
+    return data;
+  }, []);
 
   useEffect(() => {
     let active = true;
-    if (!getToken()) {
+    const token = getToken();
+    if (!token) {
       setLoading(false);
       return undefined;
     }
@@ -25,11 +39,12 @@ export function AuthProvider({ children }) {
     api
       .get("/api/auth/session/")
       .then((data) => {
-        if (active) setUser(data.user);
+        if (!active) return;
+        setUser(data.user);
+        setSessionExpiry(data.session?.expires_at || null);
       })
       .catch(() => {
-        clearToken();
-        if (active) setUser(null);
+        if (active) applySignedOut();
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -38,30 +53,44 @@ export function AuthProvider({ children }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [applySignedOut]);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      applySignedOut();
+    };
+    window.addEventListener("klb:unauthorized", onUnauthorized);
+    return () => window.removeEventListener("klb:unauthorized", onUnauthorized);
+  }, [applySignedOut]);
 
   const value = useMemo(
     () => ({
       user,
+      setUser,
       loading,
+      sessionExpiry,
       isAuthenticated: Boolean(user),
       portalPath: user ? PORTAL_PATHS[user.role] || "/portal" : "/signin",
+      refreshProfile,
       signIn: async (email, password, remember = false) => {
-        const data = await api.post("/api/auth/signin/", { email, password });
+        const data = await api.post("/api/auth/signin/", { email, password, remember });
         setToken(data.token, remember);
         setUser(data.user);
+        setSessionExpiry(data.expires_at || null);
         return data.user;
       },
       signOut: async () => {
         try {
           await api.post("/api/auth/signout/");
+        } catch (error) {
+          // Local sign-out still proceeds so the browser does not keep a dead session.
         } finally {
-          clearToken();
-          setUser(null);
+          applySignedOut();
         }
       },
+      signOutEverywhereLocal: applySignedOut,
     }),
-    [user, loading]
+    [user, loading, sessionExpiry, refreshProfile, applySignedOut]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -74,3 +103,4 @@ export function useAuth() {
   }
   return context;
 }
+

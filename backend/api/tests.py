@@ -88,7 +88,9 @@ class KLBApiJourneyTests(TestCase):
             "/api/auth/password-recovery/", {"identifier": "nobody@example.com"}, format="json"
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn("eligible account", response.data["detail"])
+        # SMTP delivery is not configured in test/local environments; the API must be explicit.
+        self.assertIn("not configured", response.data["detail"].lower())
+        self.assertFalse(response.data.get("delivery_configured", True))
 
     def test_invalid_signin_uses_verified_message(self):
         response = self.client.post(
@@ -105,7 +107,8 @@ class KLBApiJourneyTests(TestCase):
         self.assertEqual(dashboard.data["tasks_due"], 1)
 
         resources = self.client.get("/api/learner/resources/")
-        self.assertEqual(len(resources.data["results"]), 1)
+        rows = resources.data["results"] if isinstance(resources.data, dict) and "results" in resources.data else resources.data
+        self.assertEqual(len(rows), 1)
 
         assignments = self.client.get("/api/learner/assignments/")
         self.assertEqual(len(assignments.data), 1)
@@ -201,6 +204,8 @@ class KLBApiJourneyTests(TestCase):
         self.assertEqual(len(response.data["users_by_role"]), 5)
         self.assertEqual(sum(row["count"] for row in response.data["users_by_role"]), 4)
         self.assertEqual(len(response.data["activity_trend"]), 7)
+        self.assertIn("period", response.data)
+        self.assertIn("recent_activity", response.data)
         self.assertEqual(
             response.data["users_by_role"][0]["role"], User.Role.ADMIN
         )

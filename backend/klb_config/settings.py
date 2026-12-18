@@ -118,16 +118,42 @@ AUTH_USER_MODEL = "users.User"
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.TokenAuthentication",
+        "api.authentication.AccountSessionAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
-    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
-    "PAGE_SIZE": 20,
 }
 
+# Account session lifetimes.
+ACCOUNT_SESSION_HOURS = int(os.environ.get("ACCOUNT_SESSION_HOURS", "12"))
+ACCOUNT_SESSION_REMEMBER_DAYS = int(os.environ.get("ACCOUNT_SESSION_REMEMBER_DAYS", "14"))
+
+# Password recovery. Leave EMAIL_HOST blank until approved SMTP delivery details
+# are supplied; the API reports clearly that delivery is not configured.
+EMAIL_BACKEND = os.environ.get(
+    "EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend"
+)
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587") or 587)
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") == "1"
+EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "0") == "1"
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "10") or 10)
+DEFAULT_FROM_EMAIL = os.environ.get(
+    "DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "KLB Learn <no-reply@localhost>"
+)
+PASSWORD_RESET_TIMEOUT_MINUTES = int(os.environ.get("PASSWORD_RESET_TIMEOUT_MINUTES", "30"))
+PASSWORD_RECOVERY_EMAIL_LIMIT = int(os.environ.get("PASSWORD_RECOVERY_EMAIL_LIMIT", "3"))
+PASSWORD_RECOVERY_EMAIL_WINDOW_MINUTES = int(
+    os.environ.get("PASSWORD_RECOVERY_EMAIL_WINDOW_MINUTES", "60")
+)
+PASSWORD_RECOVERY_IP_LIMIT = int(os.environ.get("PASSWORD_RECOVERY_IP_LIMIT", "10"))
+PASSWORD_RECOVERY_IP_WINDOW_MINUTES = int(
+    os.environ.get("PASSWORD_RECOVERY_IP_WINDOW_MINUTES", "15")
+)
 FRONTEND_ORIGIN = os.environ.get("FRONTEND_URL", "http://localhost:3000").rstrip("/")
 
 CORS_ALLOWED_ORIGINS = [

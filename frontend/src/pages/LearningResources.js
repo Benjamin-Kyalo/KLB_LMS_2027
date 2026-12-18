@@ -1,62 +1,96 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import PageIntro from "../components/common/PageIntro";
+import { EmptyState, ErrorPanel, LoadingBlock, useToast } from "../components/ui/Feedback";
 import { api } from "../api/client";
 import { resources } from "../data/copy";
 
-const emptyFilters = {
-  search: "",
-  level: "",
-  grade: "",
-  subject: "",
-  topic: "",
-  resource_type: "",
-  language: "",
-};
+const FILTER_KEYS = ["search", "level", "grade", "subject", "topic", "resource_type", "language"];
+const emptyFilters = FILTER_KEYS.reduce((acc, key) => ({ ...acc, [key]: "" }), {});
+
+function fromParams(params) {
+  const next = { ...emptyFilters };
+  FILTER_KEYS.forEach((key) => {
+    next[key] = params.get(key) || "";
+  });
+  return next;
+}
+
+function levelLabel(value) {
+  const labels = {
+    pre_primary: "Pre-Primary",
+    primary: "Primary",
+    junior_school: "Junior School",
+    senior_school: "Senior School",
+    tvet: "TVET",
+  };
+  return labels[value] || value || "Not stated";
+}
 
 export default function LearningResources() {
-  const [allResources, setAllResources] = useState([]);
-  const [filters, setFilters] = useState(emptyFilters);
-  const [applied, setApplied] = useState(emptyFilters);
-  const [selected, setSelected] = useState(null);
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const applied = useMemo(() => fromParams(params), [params]);
+  const [draft, setDraft] = useState(applied);
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [reloadToken, setReloadToken] = useState(0);
+
+  useEffect(() => {
+    setDraft(applied);
+  }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setError("");
+    const query = {};
+    FILTER_KEYS.forEach((key) => {
+      if (applied[key]) query[key] = applied[key];
+    });
     api
-      .get("/api/public/resources/")
+      .get("/api/public/resources/", query)
       .then((data) => {
-        const rows = Array.isArray(data) ? data : data.results || [];
-        if (active) setAllResources(rows);
+        if (!active) return;
+        const list = Array.isArray(data) ? data : data.results || [];
+        setRows(list);
       })
-      .catch(() => {
-        if (active) setError("We could not reach the server. Check your connection and try again.");
+      .catch((requestError) => {
+        if (!active) return;
+        setError(requestError.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [applied, reloadToken]);
 
-  const results = useMemo(() => {
-    return allResources.filter((item) => {
-      const searchText = `${item.title} ${item.description || ""} ${item.topic || ""}`.toLowerCase();
-      return (
-        (!applied.search || searchText.includes(applied.search.toLowerCase())) &&
-        (!applied.level || item.level === applied.level) &&
-        (!applied.grade || (item.level || "").includes(applied.grade.toLowerCase())) &&
-        (!applied.subject || String(item.subject_name || "").toLowerCase().includes(applied.subject.toLowerCase())) &&
-        (!applied.topic || (item.topic || "").toLowerCase().includes(applied.topic.toLowerCase())) &&
-        (!applied.resource_type || item.resource_type === applied.resource_type) &&
-        (!applied.language || (item.language || "").toLowerCase().includes(applied.language.toLowerCase()))
-      );
-    });
-  }, [allResources, applied]);
+  const update = (field) => (event) => setDraft((prev) => ({ ...prev, [field]: event.target.value }));
 
-  const update = (field) => (event) => setFilters((prev) => ({ ...prev, [field]: event.target.value }));
   const submit = (event) => {
     event.preventDefault();
-    setApplied(filters);
-    setSelected(null);
+    const next = new URLSearchParams();
+    FILTER_KEYS.forEach((key) => {
+      if (draft[key]) next.set(key, draft[key]);
+    });
+    const qs = next.toString();
+    setParams(next, { replace: false });
+    if (window.location.search !== (qs ? `?${qs}` : "")) {
+      // React Router updates the URL; no full reload required.
+    }
+    toast.info("Filters applied. You can share or bookmark this page URL.");
   };
+
+  const clear = () => {
+    setDraft(emptyFilters);
+    setParams(new URLSearchParams(), { replace: true });
+  };
+
+  const activeFilterCount = FILTER_KEYS.filter((key) => applied[key]).length;
 
   return (
     <>
@@ -70,7 +104,7 @@ export default function LearningResources() {
               <input
                 type="search"
                 placeholder={resources.searchPlaceholder}
-                value={filters.search}
+                value={draft.search}
                 onChange={update("search")}
               />
             </label>
@@ -79,7 +113,7 @@ export default function LearningResources() {
               <div className="filter-grid">
                 <label>
                   Learning level
-                  <select value={filters.level} onChange={update("level")}>
+                  <select value={draft.level} onChange={update("level")}>
                     <option value="">All levels</option>
                     <option value="pre_primary">Pre-Primary</option>
                     <option value="primary">Primary</option>
@@ -88,21 +122,12 @@ export default function LearningResources() {
                     <option value="tvet">TVET</option>
                   </select>
                 </label>
-                <label>
-                  Grade or course
-                  <input value={filters.grade} onChange={update("grade")} />
-                </label>
-                <label>
-                  Subject
-                  <input value={filters.subject} onChange={update("subject")} />
-                </label>
-                <label>
-                  Topic
-                  <input value={filters.topic} onChange={update("topic")} />
-                </label>
+                <label>Grade or course<input value={draft.grade} onChange={update("grade")} /></label>
+                <label>Subject<input value={draft.subject} onChange={update("subject")} /></label>
+                <label>Topic<input value={draft.topic} onChange={update("topic")} /></label>
                 <label>
                   Resource type
-                  <select value={filters.resource_type} onChange={update("resource_type")}>
+                  <select value={draft.resource_type} onChange={update("resource_type")}>
                     <option value="">All types</option>
                     <option value="textbook">Textbooks and course materials</option>
                     <option value="ebook">E-books</option>
@@ -111,26 +136,13 @@ export default function LearningResources() {
                     <option value="reader">Readers</option>
                   </select>
                 </label>
-                <label>
-                  Language
-                  <input value={filters.language} onChange={update("language")} />
-                </label>
+                <label>Language<input value={draft.language} onChange={update("language")} /></label>
               </div>
             </fieldset>
-            <button className="button button-primary" type="submit">
-              {resources.searchButton}
-            </button>
-            <button
-              className="button button-secondary"
-              type="button"
-              onClick={() => {
-                setFilters(emptyFilters);
-                setApplied(emptyFilters);
-                setSelected(null);
-              }}
-            >
-              Clear filters
-            </button>
+            <div className="actions">
+              <button className="button button-primary" type="submit">{resources.searchButton}</button>
+              <button className="button button-secondary" type="button" onClick={clear}>Clear filters</button>
+            </div>
           </form>
         </div>
       </section>
@@ -151,55 +163,41 @@ export default function LearningResources() {
 
       <section className="section">
         <div className="container">
-          {error ? <p className="notice" role="alert">{error}</p> : null}
-          {selected ? (
-            <article className="detail-card">
-              <button className="text-link" type="button" onClick={() => setSelected(null)}>
-                ← {resources.backButton}
-              </button>
-              <h2>{resources.detailHeading}</h2>
-              <h3>{selected.title}</h3>
-              <p>{resources.detailText}</p>
-              <dl className="detail-list">
-                <div><dt>Resource type</dt><dd>{selected.resource_type_label}</dd></div>
-                <div><dt>Learning level</dt><dd>{selected.level || "Not stated"}</dd></div>
-                <div><dt>Subject</dt><dd>{selected.subject_name || "Not stated"}</dd></div>
-                <div><dt>Format</dt><dd>{selected.format || "Not stated"}</dd></div>
-                <div><dt>Author or publisher</dt><dd>{selected.author_or_publisher || "Not stated"}</dd></div>
-                <div><dt>Access conditions</dt><dd>{selected.access_conditions || "Check the resource record."}</dd></div>
-              </dl>
-              <h4>{resources.approvalLabel}</h4>
-              <p>{resources.approvalText}</p>
-              {selected.approval_information ? <p>{selected.approval_information}</p> : null}
-              <p className="caution">{resources.caution}</p>
-            </article>
-          ) : (
-            <>
-              <h2>Available resources</h2>
-              {results.length === 0 ? (
-                <div className="empty-state">
-                  <h3>{allResources.length === 0 ? resources.noResourcesYet : resources.noResultsHeading}</h3>
-                  <p>{allResources.length === 0 ? "" : resources.noResultsText}</p>
-                </div>
-              ) : (
-                <div className="resource-list">
-                  {results.map((item) => (
-                    <article className="resource-item" key={item.id}>
-                      <div>
-                        <p className="eyebrow">{item.resource_type_label}</p>
-                        <h3>{item.title}</h3>
-                        <p>{item.description}</p>
-                      </div>
-                      <button className="button button-secondary" type="button" onClick={() => setSelected(item)}>
-                        {resources.openButton}
-                      </button>
-                    </article>
-                  ))}
-                </div>
-              )}
-              <p className="caution">{resources.caution}</p>
-            </>
-          )}
+          <div className="section-heading">
+            <h2>Available resources</h2>
+            {activeFilterCount ? <p className="muted">{activeFilterCount} filter(s) applied</p> : null}
+          </div>
+          {loading ? <LoadingBlock label="Loading learning resources..." lines={5} /> : null}
+          {error ? <ErrorPanel message={error} onRetry={() => setReloadToken((n) => n + 1)} /> : null}
+          {!loading && !error && rows.length === 0 ? (
+            <EmptyState
+              title={rows.length === 0 && activeFilterCount === 0 ? resources.noResourcesYet : resources.noResultsHeading}
+              message={activeFilterCount ? resources.noResultsText : ""}
+              action={activeFilterCount ? <button className="button button-secondary" type="button" onClick={clear}>Clear filters</button> : null}
+            />
+          ) : null}
+          {!loading && !error && rows.length > 0 ? (
+            <div className="resource-list">
+              {rows.map((item) => (
+                <article className="resource-item" key={item.id}>
+                  <div>
+                    <p className="eyebrow">{item.resource_type_label || "Resource"}</p>
+                    <h3>{item.title}</h3>
+                    <p>{item.description}</p>
+                    <p className="muted">{levelLabel(item.level)} ? {item.subject_name || "Subject not stated"}</p>
+                  </div>
+                  <button
+                    className="button button-secondary"
+                    type="button"
+                    onClick={() => navigate(`/learning-resources/${item.id}`)}
+                  >
+                    {resources.openButton}
+                  </button>
+                </article>
+              ))}
+            </div>
+          ) : null}
+          {rows.length > 0 && !loading ? <p className="caution">{resources.caution}</p> : null}
         </div>
       </section>
     </>

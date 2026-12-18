@@ -139,6 +139,15 @@ class ActivityCompletion(models.Model):
     )
     activity = models.ForeignKey(Activity, on_delete=models.CASCADE, related_name="completions")
     completed_at = models.DateTimeField(auto_now_add=True)
+    is_archived = models.BooleanField(default=False)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    archived_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="archived_activity_completions",
+    )
 
     class Meta:
         constraints = [
@@ -185,8 +194,20 @@ class StudentAssignment(models.Model):
     submission_file = models.FileField(upload_to="assignment-submissions/", blank=True)
     grade = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     feedback = models.TextField(blank=True)
+    feedback_draft = models.TextField(blank=True)
+    grade_draft = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    draft_saved_at = models.DateTimeField(null=True, blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
+    is_archived = models.BooleanField(default=False)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    archived_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="archived_assignment_submissions",
+    )
 
     class Meta:
         constraints = [
@@ -235,6 +256,15 @@ class StudentAssessment(models.Model):
     attempt_number = models.PositiveIntegerField(default=1)
     submitted_at = models.DateTimeField(null=True, blank=True)
     marked_at = models.DateTimeField(null=True, blank=True)
+    is_archived = models.BooleanField(default=False)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    archived_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="archived_assessment_attempts",
+    )
 
     class Meta:
         ordering = ["-submitted_at", "id"]
@@ -302,7 +332,13 @@ class AuditLog(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True
     )
     action = models.CharField(max_length=120)
-    details = models.JSONField(default=dict)
+    entity_type = models.CharField(max_length=60, blank=True, db_index=True)
+    entity_id = models.CharField(max_length=64, blank=True)
+    before = models.JSONField(default=dict, blank=True)
+    after = models.JSONField(default=dict, blank=True)
+    details = models.JSONField(default=dict, blank=True)
+    ip_address = models.CharField(max_length=64, blank=True)
+    user_agent = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -310,3 +346,157 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f"{self.action} ({self.created_at:%Y-%m-%d %H:%M})"
+
+
+class FeedbackTemplate(models.Model):
+    """Reusable teacher feedback wording, owned by one teacher."""
+
+    teacher = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="feedback_templates"
+    )
+    title = models.CharField(max_length=120)
+    text = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["title", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["teacher", "title"], name="unique_teacher_feedback_title")
+        ]
+
+    def __str__(self):
+        return f"{self.teacher.full_name} - {self.title}"
+
+
+class Notification(models.Model):
+    class Category(models.TextChoices):
+        ACTION = "action", "Action needed"
+        LEARNING = "learning", "Learning"
+        ACCOUNT = "account", "Account"
+        SYSTEM = "system", "System"
+
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications"
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="notifications_sent",
+    )
+    title = models.CharField(max_length=180)
+    message = models.TextField(blank=True)
+    link = models.CharField(max_length=255, blank=True)
+    category = models.CharField(max_length=20, choices=Category.choices, default=Category.SYSTEM)
+    is_read = models.BooleanField(default=False, db_index=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["recipient", "is_read"])]
+
+    def __str__(self):
+        return f"{self.recipient.full_name} - {self.title}"
+
+
+class SavedFilter(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="saved_filters"
+    )
+    entity = models.CharField(max_length=60)
+    name = models.CharField(max_length=120)
+    query = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "entity", "name"], name="unique_saved_filter")
+        ]
+
+    def __str__(self):
+        return f"{self.user.email} - {self.entity} - {self.name}"
+
+
+class RecentItem(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="recent_items"
+    )
+    item_type = models.CharField(max_length=30)
+    item_id = models.CharField(max_length=64)
+    title = models.CharField(max_length=255)
+    subtitle = models.CharField(max_length=255, blank=True)
+    link = models.CharField(max_length=255)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "item_type", "item_id"], name="unique_recent_item"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user.email} - {self.item_type}:{self.item_id}"
+
+
+class PasswordRecoveryAttempt(models.Model):
+    """Records recovery requests for rate limiting without storing raw identifiers."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    identifier_hash = models.CharField(max_length=64, db_index=True)
+    ip_address = models.CharField(max_length=64, blank=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class PasswordResetToken(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="password_reset_tokens"
+    )
+    token_hash = models.CharField(max_length=64, unique=True)
+    requested_ip = models.CharField(max_length=64, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(db_index=True)
+    used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Password reset for {self.user.email}"
+
+
+class TeachingAssignment(models.Model):
+    """Links a teacher to a class/course within an institution."""
+
+    teacher = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="teaching_assignments"
+    )
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="teaching_assignments")
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="teaching_assignments_made",
+    )
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["-assigned_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["teacher", "course"], name="unique_teaching_assignment")
+        ]
+
+    def __str__(self):
+        return f"{self.teacher.full_name} - {self.course.title}"

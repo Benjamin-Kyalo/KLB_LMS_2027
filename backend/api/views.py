@@ -1,14 +1,19 @@
-from datetime import date, timedelta
+import hashlib
+import re
+import secrets
+from datetime import timedelta
 
-from django.contrib.auth import authenticate
+from django.conf import settings
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.mail import send_mail
+from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, status
-from rest_framework.authtoken.models import Token
-from rest_framework.decorators import api_view, parser_classes, permission_classes
-from rest_framework.exceptions import PermissionDenied
-from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -21,14 +26,21 @@ from learning.models import (
     AuditLog,
     Course,
     Enrollment,
+    FeedbackTemplate,
+    Notification,
     ParentLink,
+    PasswordRecoveryAttempt,
+    PasswordResetToken,
+    RecentItem,
     Resource,
     Result,
+    SavedFilter,
     StudentAssessment,
     StudentAssignment,
     Subject,
+    TeachingAssignment,
 )
-from users.models import Institution, User
+from users.models import Institution, User, UserSession
 
 from .serializers import (
     ActivityCompletionSerializer,
@@ -38,24 +50,30 @@ from .serializers import (
     AuditLogSerializer,
     CourseSerializer,
     EnrollmentSerializer,
+    FeedbackTemplateSerializer,
     InstitutionSerializer,
+    NotificationSerializer,
     ParentLinkSerializer,
     ProfileUpdateSerializer,
+    RecentItemSerializer,
     ResourceSerializer,
     ResultSerializer,
+    SavedFilterSerializer,
     StudentAssessmentSerializer,
     StudentAssignmentSerializer,
     StudentAssignmentSubmitSerializer,
     SubjectSerializer,
+    TeachingAssignmentSerializer,
     UserSerializer,
-    UserUpdateSerializer,
-    AdminUserWriteSerializer,
 )
-
+from .services import client_ip, identifier_hash, log_event, notify, snapshot, user_agent
 
 PERMISSION_MESSAGE = (
     "You do not have permission to make this change. Contact the KLB Learn administrator "
     "if you believe you need access."
+)
+GENERIC_RECOVERY_DETAIL = (
+    "If the account details match an eligible account, recovery instructions will be sent."
 )
 
 
@@ -76,7 +94,9 @@ def learner_courses(user):
 
 def teacher_courses(user):
     return Course.objects.filter(
-        Q(assignments__teacher=user) | Q(assessments__teacher=user)
+        Q(assignments__teacher=user)
+        | Q(assessments__teacher=user)
+        | Q(teaching_assignments__teacher=user, teaching_assignments__is_active=True)
     ).distinct()
 
 
@@ -87,25 +107,55 @@ def filtered_resources(queryset, request):
     subject_id = params.get("subject")
     resource_type = params.get("resource_type")
     language = params.get("language")
+    grade = params.get("grade", "").strip()
+    topic = params.get("topic", "").strip()
     if search:
         queryset = queryset.filter(
             Q(title__icontains=search)
             | Q(description__icontains=search)
             | Q(topic__icontains=search)
+            | Q(author_or_publisher__icontains=search)
+            | Q(subject__name__icontains=search)
         )
     if level:
         queryset = queryset.filter(level=level)
     if subject_id:
-        queryset = queryset.filter(subject_id=subject_id)
+        if str(subject_id).isdigit():
+            queryset = queryset.filter(subject_id=int(subject_id))
+        else:
+            queryset = queryset.filter(subject__name__icontains=subject_id)
     if resource_type:
         queryset = queryset.filter(resource_type=resource_type)
     if language:
         queryset = queryset.filter(language__icontains=language)
+    if grade:
+        queryset = queryset.filter(
+            Q(subject__grade__icontains=grade)
+            | Q(subject__topic__icontains=grade)
+            | Q(topic__icontains=grade)
+        )
+    if topic:
+        queryset = queryset.filter(Q(topic__icontains=topic) | Q(subject__topic__icontains=topic))
     return queryset
 
 
 def linked_learner_ids(user):
     return ParentLink.objects.filter(parent=user, is_active=True).values_list("learner_id", flat=True)
+
+
+def active_completions(user=None, **filters):
+    qs = ActivityCompletion.objects.filter(is_archived=False, **filters)
+    if user is not None:
+        qs = qs.filter(learner=user)
+    return qs
+
+
+def active_submissions(**filters):
+    return StudentAssignment.objects.filter(is_archived=False, **filters)
+
+
+def active_attempts(**filters):
+    return StudentAssessment.objects.filter(is_archived=False, **filters)
 
 
 # ---------------------------------------------------------------------------
@@ -125,6 +175,10 @@ def api_root(request):
                 "signout": "/api/auth/signout/",
                 "session": "/api/auth/session/",
                 "recovery": "/api/auth/password-recovery/",
+                "reset": "/api/auth/password-reset/",
+                "security": "/api/account/security/",
+                "notifications": "/api/notifications/",
+                "search": "/api/search/",
                 "profile": "/api/profile/",
                 "learner": "/api/learner/dashboard/",
                 "teacher": "/api/teacher/dashboard/",
@@ -136,13 +190,70 @@ def api_root(request):
     )
 
 
+def _device_label(raw):
+    if not raw:
+        return "Unknown device"
+    browser = "Browser"
+    if "Edg/" in raw:
+        browser = "Microsoft Edge"
+    elif "Chrome/" in raw and "Chromium" not in raw:
+        browser = "Chrome"
+    elif "Firefox/" in raw:
+        browser = "Firefox"
+    elif "Safari/" in raw:
+        browser = "Safari"
+    system = ""
+    for token, label in (
+        ("Windows", "Windows"),
+        ("Android", "Android"),
+        ("iPhone", "iPhone"),
+        ("iPad", "iPad"),
+        ("Mac OS X", "macOS"),
+        ("Linux", "Linux"),
+    ):
+        if token in raw:
+            system = label
+            break
+    return f"{browser} on {system}" if system else browser
+
+
+def _session_expiry(remember):
+    if remember:
+        return timezone.now() + timedelta(days=settings.ACCOUNT_SESSION_REMEMBER_DAYS)
+    return timezone.now() + timedelta(hours=settings.ACCOUNT_SESSION_HOURS)
+
+
+def _serialize_session(session, current_id=None):
+    return {
+        "id": session.pk,
+        "device": _device_label(session.user_agent),
+        "user_agent": session.user_agent,
+        "ip_address": session.ip_address,
+        "remember_me": session.remember_me,
+        "created_at": session.created_at,
+        "last_seen_at": session.last_seen_at,
+        "expires_at": session.expires_at,
+        "revoked_at": session.revoked_at,
+        "is_active": session.is_active,
+        "current": current_id is not None and session.pk == current_id,
+    }
+
+
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def signin(request):
     email = str(request.data.get("email", "")).strip()
     password = request.data.get("password", "")
+    remember = bool(request.data.get("remember"))
 
     if not email or not password:
+        log_event(
+            request,
+            None,
+            "Failed sign-in",
+            "session",
+            details={"email": email[:254], "reason": "missing_credentials"},
+        )
         return Response(
             {"detail": "The username or password is incorrect. Check your details and try again."},
             status=status.HTTP_401_UNAUTHORIZED,
@@ -150,11 +261,25 @@ def signin(request):
 
     user = User.objects.filter(email__iexact=email).first()
     if user is None or not user.check_password(password):
+        log_event(
+            request,
+            user,
+            "Failed sign-in",
+            "session",
+            details={"email": email[:254], "reason": "invalid_credentials"},
+        )
         return Response(
             {"detail": "The username or password is incorrect. Check your details and try again."},
             status=status.HTTP_401_UNAUTHORIZED,
         )
     if not user.is_active:
+        log_event(
+            request,
+            user,
+            "Failed sign-in",
+            "session",
+            details={"email": email[:254], "reason": "inactive_account"},
+        )
         return Response(
             {
                 "detail": "This account is not active. Contact your school or institution administrator for assistance."
@@ -162,32 +287,240 @@ def signin(request):
             status=status.HTTP_403_FORBIDDEN,
         )
 
-    user.last_login = timezone.now()
+    now = timezone.now()
+    user.last_login = now
     user.save(update_fields=["last_login"])
-    token, _ = Token.objects.get_or_create(user=user)
-    return Response({"token": token.key, "user": UserSerializer(user).data})
+    session = UserSession.objects.create(
+        user=user,
+        key=secrets.token_hex(32),
+        remember_me=remember,
+        ip_address=client_ip(request),
+        user_agent=user_agent(request),
+        expires_at=_session_expiry(remember),
+    )
+    log_event(
+        request,
+        user,
+        "Signed in",
+        "session",
+        session.pk,
+        after={"remember_me": remember, "expires_at": session.expires_at.isoformat()},
+        details={"device": _device_label(session.user_agent)},
+    )
+    return Response(
+        {
+            "token": session.key,
+            "expires_at": session.expires_at,
+            "user": UserSerializer(user).data,
+        }
+    )
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def signout(request):
-    Token.objects.filter(user=request.user).delete()
+    session = request.auth
+    if isinstance(session, UserSession) and session.revoked_at is None:
+        session.revoked_at = timezone.now()
+        session.save(update_fields=["revoked_at"])
+        log_event(request, request.user, "Signed out", "session", session.pk)
     return Response({"detail": "You have signed out of KLB Learn."})
 
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def session(request):
-    return Response({"authenticated": True, "user": UserSerializer(request.user).data})
+    current = request.auth if isinstance(request.auth, UserSession) else None
+    data = {"authenticated": True, "user": UserSerializer(request.user).data}
+    if current:
+        data["session"] = {"id": current.pk, "expires_at": current.expires_at}
+    return Response(data)
+
+
+def _email_delivery_configured():
+    return bool(getattr(settings, "EMAIL_HOST", ""))
 
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def password_recovery(request):
-    # No email delivery is configured in this build. The response stays
-    # non-committal so account existence is never revealed.
+    identifier = str(request.data.get("identifier") or request.data.get("email") or "").strip()
+    ip = client_ip(request)
+    now = timezone.now()
+    delivery_configured = _email_delivery_configured()
+
+    if not identifier:
+        return Response(
+            {"detail": "Enter the email address associated with your account.", "delivery_configured": delivery_configured},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    ip_window = now - timedelta(minutes=settings.PASSWORD_RECOVERY_IP_WINDOW_MINUTES)
+    email_window = now - timedelta(minutes=settings.PASSWORD_RECOVERY_EMAIL_WINDOW_MINUTES)
+    id_hash = identifier_hash(identifier)
+    ip_count = PasswordRecoveryAttempt.objects.filter(ip_address=ip, created_at__gte=ip_window).count()
+    id_count = PasswordRecoveryAttempt.objects.filter(
+        identifier_hash=id_hash, created_at__gte=email_window
+    ).count()
+    if ip_count >= settings.PASSWORD_RECOVERY_IP_LIMIT or id_count >= settings.PASSWORD_RECOVERY_EMAIL_LIMIT:
+        return Response(
+            {
+                "detail": "Too many password recovery requests. Wait a little and try again.",
+                "delivery_configured": delivery_configured,
+            },
+            status=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+
+    user = User.objects.filter(email__iexact=identifier, is_active=True).first()
+    PasswordRecoveryAttempt.objects.create(user=user, identifier_hash=id_hash, ip_address=ip)
+
+    if not delivery_configured:
+        return Response(
+            {
+                "detail": (
+                    "Email delivery is not configured in this environment, so recovery emails "
+                    "cannot be sent. Contact your school or institution administrator for help "
+                    "with your account."
+                ),
+                "delivery_configured": False,
+            }
+        )
+
+    if user is not None:
+        raw_token = secrets.token_urlsafe(32)
+        reset = PasswordResetToken.objects.create(
+            user=user,
+            token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+            requested_ip=ip,
+            expires_at=now + timedelta(minutes=settings.PASSWORD_RESET_TIMEOUT_MINUTES),
+        )
+        reset_link = f"{settings.FRONTEND_ORIGIN}/reset-password?token={raw_token}"
+        message = (
+            f"Hello {user.full_name},\n\n"
+            "We received a request to reset your KLB Learn password. "
+            f"Open this link within {settings.PASSWORD_RESET_TIMEOUT_MINUTES} minutes to choose a new password:\n\n"
+            f"{reset_link}\n\n"
+            "This link can be used once. If you did not request this, you can ignore this email. "
+            "Do not forward this link to anyone.\n"
+        )
+        try:
+            send_mail(
+                "KLB Learn password recovery",
+                message,
+                settings.DEFAULT_FROM_EMAIL,
+                [user.email],
+                fail_silently=False,
+            )
+        except Exception as exc:  # Delivery failure must not reveal account existence.
+            reset.used_at = timezone.now()
+            reset.save(update_fields=["used_at"])
+            log_event(
+                request,
+                None,
+                "Password recovery email failed",
+                "password_reset",
+                reset.pk,
+                details={"user_id": user.pk, "error": str(exc)[:200]},
+            )
+        else:
+            log_event(
+                request,
+                None,
+                "Requested password recovery",
+                "password_reset",
+                reset.pk,
+                details={"user_id": user.pk},
+            )
+
+    return Response({"detail": GENERIC_RECOVERY_DETAIL, "delivery_configured": True})
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def password_reset_validate(request):
+    raw_token = str(request.query_params.get("token", "")).strip()
+    valid = False
+    if raw_token:
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        reset = PasswordResetToken.objects.filter(token_hash=token_hash).select_related("user").first()
+        valid = bool(
+            reset
+            and reset.used_at is None
+            and reset.expires_at > timezone.now()
+            and reset.user.is_active
+        )
+    return Response({"valid": valid})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def password_reset_confirm(request):
+    raw_token = str(request.data.get("token", "")).strip()
+    new_password = str(request.data.get("new_password", ""))
+    confirm_password = request.data.get("confirm_password")
+    if not raw_token:
+        return Response(
+            {"detail": "This password reset link is invalid. Request a new recovery email."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if not new_password:
+        return Response({"new_password": ["Enter a new password."]}, status=status.HTTP_400_BAD_REQUEST)
+    if confirm_password is not None and new_password != str(confirm_password):
+        return Response(
+            {"confirm_password": ["The passwords do not match."]}, status=status.HTTP_400_BAD_REQUEST
+        )
+
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    with transaction.atomic():
+        reset = (
+            PasswordResetToken.objects.select_for_update()
+            .select_related("user")
+            .filter(token_hash=token_hash)
+            .first()
+        )
+        now = timezone.now()
+        if reset is None or reset.used_at is not None:
+            return Response(
+                {"detail": "This password reset link is invalid or has already been used."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if reset.expires_at <= now:
+            return Response(
+                {"detail": "This password reset link has expired. Request a new recovery email."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not reset.user.is_active:
+            return Response(
+                {"detail": "This account is not active. Contact your school or institution administrator."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            validate_password(new_password, reset.user)
+        except DjangoValidationError as exc:
+            raise ValidationError({"new_password": list(exc.messages)})
+        if reset.user.check_password(new_password):
+            raise ValidationError(
+                {"new_password": ["Choose a password that is different from your current password."]}
+            )
+        reset.user.set_password(new_password)
+        reset.user.save(update_fields=["password"])
+        reset.used_at = now
+        reset.save(update_fields=["used_at"])
+        revoked = UserSession.objects.filter(user=reset.user, revoked_at__isnull=True).update(
+            revoked_at=now
+        )
+    log_event(
+        request,
+        reset.user,
+        "Reset password",
+        "account",
+        reset.user.pk,
+        details={"sessions_revoked": revoked},
+    )
     return Response(
-        {"detail": "If the account details match an eligible account, recovery instructions will be sent."}
+        {
+            "detail": "Your password has been changed. Sign in with your new password. All previous sessions have been signed out."
+        }
     )
 
 
@@ -197,16 +530,630 @@ class ProfileView(APIView):
     def get(self, request):
         return Response(UserSerializer(request.user).data)
 
-    def put(self, request):
-        serializer = ProfileUpdateSerializer(request.user, data=request.data, partial=True)
+    def _save(self, request, partial):
+        before = snapshot(request.user)
+        serializer = ProfileUpdateSerializer(
+            request.user, data=request.data, partial=partial
+        )
         serializer.is_valid(raise_exception=True)
         serializer.save()
-        return Response({"detail": "Your changes have been saved.", "user": UserSerializer(request.user).data})
+        log_event(
+            request,
+            request.user,
+            "Updated profile",
+            "profile",
+            request.user.pk,
+            before=before,
+            after=snapshot(request.user),
+        )
+        return Response(
+            {"detail": "Your changes have been saved.", "user": UserSerializer(request.user).data}
+        )
+
+    def put(self, request):
+        return self._save(request, partial=False)
+
+    def patch(self, request):
+        return self._save(request, partial=True)
+
+
+class OnboardingView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def _steps(self, user):
+        role = User.Role.ADMIN if user.is_superuser and user.role == User.Role.ADMIN else user.role
+        steps = []
+        if role == User.Role.LEARNER:
+            courses = learner_courses(user)
+            assignments = Assignment.objects.filter(course__in=courses, is_published=True)
+            assessments = Assessment.objects.filter(course__in=courses, is_published=True)
+            steps = [
+                {
+                    "key": "open_course",
+                    "label": "Open your learning space",
+                    "description": "Review the courses and subjects assigned to your account.",
+                    "done": courses.exists(),
+                    "to": "/portal/learner/courses",
+                },
+                {
+                    "key": "complete_activity",
+                    "label": "Complete a learning activity",
+                    "description": "Open a course, follow an activity and mark it complete.",
+                    "done": active_completions(learner=user).exists(),
+                    "to": "/portal/learner/courses",
+                },
+                {
+                    "key": "submit_work",
+                    "label": "Submit an assignment or assessment",
+                    "description": "Check due dates and send your work to your teacher.",
+                    "done": active_submissions(
+                        learner=user,
+                        status__in=[
+                            StudentAssignment.Status.SUBMITTED,
+                            StudentAssignment.Status.RETURNED,
+                            StudentAssignment.Status.GRADED,
+                        ],
+                    ).exists()
+                    or active_attempts(
+                        learner=user,
+                        status__in=[StudentAssessment.Status.SUBMITTED, StudentAssessment.Status.MARKED],
+                    ).exists(),
+                    "to": "/portal/learner/assignments",
+                },
+                {
+                    "key": "review_progress",
+                    "label": "Review feedback and progress",
+                    "description": "Check released results and comments shared with you.",
+                    "done": Result.objects.filter(learner=user, released=True).exists()
+                    or active_submissions(learner=user).exclude(feedback="").exists(),
+                    "to": "/portal/learner/progress",
+                },
+            ]
+        elif role == User.Role.TEACHER:
+            reviewed = StudentAssignment.objects.filter(
+                assignment__teacher=user, reviewed_at__isnull=False, is_archived=False
+            ).exists()
+            steps = [
+                {
+                    "key": "review_classes",
+                    "label": "Review your classes",
+                    "description": "Check the classes and subjects linked to your teaching account.",
+                    "done": teacher_courses(user).exists(),
+                    "to": "/portal/teacher/classes",
+                },
+                {
+                    "key": "first_assignment",
+                    "label": "Prepare an assignment or assessment",
+                    "description": "Create or review work for one of your classes.",
+                    "done": Assignment.objects.filter(teacher=user).exists()
+                    or Assessment.objects.filter(teacher=user).exists(),
+                    "to": "/portal/teacher/assignments",
+                },
+                {
+                    "key": "review_work",
+                    "label": "Review learner work",
+                    "description": "Open the marking queue and record clear feedback.",
+                    "done": reviewed,
+                    "to": "/portal/teacher/marking",
+                },
+                {
+                    "key": "reusable_feedback",
+                    "label": "Save a reusable comment",
+                    "description": "Keep frequently used feedback ready in the marking queue.",
+                    "done": FeedbackTemplate.objects.filter(teacher=user).exists(),
+                    "to": "/portal/teacher/marking",
+                },
+            ]
+        elif role == User.Role.SCHOOL_ADMIN:
+            institution = user.institution
+            enrolments = Enrollment.objects.filter(course__institution=institution) if institution else Enrollment.objects.none()
+            steps = [
+                {
+                    "key": "institution",
+                    "label": "Confirm your institution record",
+                    "description": "Make sure your school or institution details are present.",
+                    "done": institution is not None,
+                    "to": "/portal/school/settings",
+                },
+                {
+                    "key": "assign_teacher",
+                    "label": "Assign a teacher to a class",
+                    "description": "Connect a teacher account to a class in your institution.",
+                    "done": TeachingAssignment.objects.filter(
+                        course__institution=institution, is_active=True
+                    ).exists()
+                    if institution
+                    else False,
+                    "to": "/portal/school/teaching",
+                },
+                {
+                    "key": "enrol_learner",
+                    "label": "Enrol a learner in a class",
+                    "description": "Add a learner to the right class so their learning can begin.",
+                    "done": enrolments.exists(),
+                    "to": "/portal/school/enrolments",
+                },
+                {
+                    "key": "review_progress",
+                    "label": "Review learner progress",
+                    "description": "Follow progress and identify learners who may need support.",
+                    "done": enrolments.filter(progress_percentage__gt=0).exists(),
+                    "to": "/portal/school/progress",
+                },
+            ]
+        elif role == User.Role.ADMIN:
+            steps = [
+                {
+                    "key": "institutions",
+                    "label": "Review institutions",
+                    "description": "Check the institutions configured for the platform.",
+                    "done": Institution.objects.exists(),
+                    "to": "/portal/admin/institutions",
+                },
+                {
+                    "key": "curriculum",
+                    "label": "Set up curriculum subjects",
+                    "description": "Organise subjects, courses and learning content in the curriculum tree.",
+                    "done": Subject.objects.exists(),
+                    "to": "/portal/admin/curriculum",
+                },
+                {
+                    "key": "publish_content",
+                    "label": "Publish approved content",
+                    "description": "Only publish resources or courses once details and approvals are checked.",
+                    "done": Course.objects.filter(is_published=True).exists()
+                    or Resource.objects.filter(is_published=True).exists(),
+                    "to": "/portal/admin/library",
+                },
+                {
+                    "key": "review_logs",
+                    "label": "Review activity logs",
+                    "description": "Use audit records for authorised monitoring and accountability.",
+                    "done": AuditLog.objects.exists(),
+                    "to": "/portal/admin/logs",
+                },
+            ]
+        elif role == User.Role.PARENT:
+            linked = linked_learner_ids(user)
+            steps = [
+                {
+                    "key": "linked_learners",
+                    "label": "Review linked learners",
+                    "description": "Confirm the learner records authorised for your account.",
+                    "done": bool(linked),
+                    "to": "/portal/parent",
+                },
+                {
+                    "key": "follow_work",
+                    "label": "Follow submitted work",
+                    "description": "Check assignments and feedback shared for the linked learner.",
+                    "done": active_submissions(learner_id__in=linked).exclude(
+                        submitted_at__isnull=True
+                    ).exists()
+                    if linked
+                    else False,
+                    "to": "/portal/parent/assignments",
+                },
+                {
+                    "key": "released_results",
+                    "label": "Check released results",
+                    "description": "Only results released by the teacher or institution are shown.",
+                    "done": Result.objects.filter(learner_id__in=linked, released=True).exists()
+                    if linked
+                    else False,
+                    "to": "/portal/parent/results",
+                },
+                {
+                    "key": "timeline",
+                    "label": "Open the learning timeline",
+                    "description": "See recent learning activity recorded for the linked learner.",
+                    "done": active_completions(learner_id__in=linked).exists() if linked else False,
+                    "to": "/portal/parent/timeline",
+                },
+            ]
+        return steps
+
+    def _payload(self, user):
+        steps = self._steps(user)
+        done = sum(1 for step in steps if step["done"])
+        return {
+            "steps": steps,
+            "completed_steps": done,
+            "total_steps": len(steps),
+            "all_done": bool(steps) and done == len(steps),
+            "dismissed": user.onboarding_completed_at is not None,
+            "completed_at": user.onboarding_completed_at,
+        }
+
+    def get(self, request):
+        return Response(self._payload(request.user))
+
+    def post(self, request):
+        if request.user.onboarding_completed_at is None:
+            request.user.onboarding_completed_at = timezone.now()
+            request.user.save(update_fields=["onboarding_completed_at"])
+            log_event(request, request.user, "Completed onboarding", "onboarding", request.user.pk)
+        return Response(self._payload(request.user))
+
+
+class AccountSecurityView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        current_id = request.auth.pk if isinstance(request.auth, UserSession) else None
+        sessions = list(UserSession.objects.filter(user=request.user).order_by("-created_at")[:25])
+        return Response(
+            {
+                "current_session_id": current_id,
+                "sessions": [_serialize_session(session, current_id) for session in sessions],
+                "recent_signins": [
+                    _serialize_session(session, current_id) for session in sessions[:10]
+                ],
+                "session_policy": {
+                    "standard_hours": settings.ACCOUNT_SESSION_HOURS,
+                    "remember_days": settings.ACCOUNT_SESSION_REMEMBER_DAYS,
+                },
+            }
+        )
+
+
+class AccountSessionRevokeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        current_id = request.auth.pk if isinstance(request.auth, UserSession) else None
+        session = get_object_or_404(UserSession, pk=pk, user=request.user)
+        if session.revoked_at is None:
+            session.revoked_at = timezone.now()
+            session.save(update_fields=["revoked_at"])
+            log_event(request, request.user, "Revoked session", "session", session.pk)
+        return Response(
+            {
+                "detail": "That session has been signed out."
+                if pk != current_id
+                else "Your current session has been signed out.",
+                "current": pk == current_id,
+            }
+        )
+
+
+class SignOutAllView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        now = timezone.now()
+        revoked = UserSession.objects.filter(user=request.user, revoked_at__isnull=True).update(
+            revoked_at=now
+        )
+        log_event(
+            request,
+            request.user,
+            "Signed out all devices",
+            "session",
+            details={"sessions_revoked": revoked},
+        )
+        return Response(
+            {
+                "detail": "All sessions for your account have been signed out. Sign in again on each device you want to use."
+            }
+        )
+
+
+class ChangePasswordView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        current_password = str(request.data.get("current_password", ""))
+        new_password = str(request.data.get("new_password", ""))
+        confirm_password = request.data.get("confirm_password")
+        errors = {}
+        if not request.user.check_password(current_password):
+            errors["current_password"] = ["Your current password is not correct."]
+        if not new_password:
+            errors["new_password"] = ["Enter a new password."]
+        if confirm_password is not None and new_password != str(confirm_password):
+            errors["confirm_password"] = ["The new passwords do not match."]
+        if errors:
+            raise ValidationError(errors)
+        if request.user.check_password(new_password):
+            raise ValidationError(
+                {"new_password": ["Choose a password that is different from your current password."]}
+            )
+        try:
+            validate_password(new_password, request.user)
+        except DjangoValidationError as exc:
+            raise ValidationError({"new_password": list(exc.messages)})
+
+        request.user.set_password(new_password)
+        request.user.save(update_fields=["password"])
+        current_id = request.auth.pk if isinstance(request.auth, UserSession) else None
+        others = UserSession.objects.filter(user=request.user, revoked_at__isnull=True).exclude(
+            pk=current_id
+        )
+        revoked = others.update(revoked_at=timezone.now())
+        log_event(
+            request,
+            request.user,
+            "Changed password",
+            "account",
+            request.user.pk,
+            details={"other_sessions_revoked": revoked},
+        )
+        return Response(
+            {
+                "detail": "Your password has been changed."
+                + (f" {revoked} other session(s) were signed out." if revoked else "")
+            }
+        )
+
+
+# ---------------------------------------------------------------------------
+# Notifications and action centre
+# ---------------------------------------------------------------------------
+
+
+def _pending_assignment_count(user):
+    courses = learner_courses(user)
+    assignments = Assignment.objects.filter(course__in=courses, is_published=True)
+    submitted_ids = active_submissions(
+        learner=user,
+        status__in=[
+            StudentAssignment.Status.SUBMITTED,
+            StudentAssignment.Status.RETURNED,
+            StudentAssignment.Status.GRADED,
+        ],
+    ).values_list("assignment_id", flat=True)
+    return assignments.exclude(pk__in=submitted_ids).count()
+
+
+def _action_items(user):
+    items = []
+    if user.role == User.Role.LEARNER or user.is_superuser and user.role == User.Role.LEARNER:
+        pending = _pending_assignment_count(user)
+        if pending:
+            items.append(
+                {
+                    "key": "assignments_due",
+                    "label": f"{pending} assignment{'s' if pending != 1 else ''} to submit",
+                    "to": "/portal/learner/assignments",
+                }
+            )
+        course = learner_courses(user).order_by("title").first()
+        if course:
+            items.append(
+                {
+                    "key": "continue_learning",
+                    "label": f"Continue learning: {course.title}",
+                    "to": f"/portal/learner/courses/{course.pk}",
+                }
+            )
+    elif user.role == User.Role.TEACHER:
+        pending = active_submissions(
+            assignment__teacher=user, status=StudentAssignment.Status.SUBMITTED
+        ).count()
+        if pending:
+            items.append(
+                {
+                    "key": "marking_queue",
+                    "label": f"{pending} submission{'s' if pending != 1 else ''} waiting for marking",
+                    "to": "/portal/teacher/marking",
+                }
+            )
+    elif user.role == User.Role.ADMIN:
+        items.append({"key": "logs", "label": "Review recent activity logs", "to": "/portal/admin/logs"})
+    return items
+
+
+class NotificationListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        queryset = Notification.objects.filter(recipient=request.user)
+        if request.query_params.get("unread") in ("1", "true"):
+            queryset = queryset.filter(is_read=False)
+        unread = Notification.objects.filter(recipient=request.user, is_read=False).count()
+        return Response(
+            {
+                "unread_count": unread,
+                "results": NotificationSerializer(queryset[:40], many=True).data,
+                "actions": _action_items(request.user),
+            }
+        )
+
+
+class NotificationReadView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        notification = get_object_or_404(Notification, pk=pk, recipient=request.user)
+        if not notification.is_read:
+            notification.is_read = True
+            notification.read_at = timezone.now()
+            notification.save(update_fields=["is_read", "read_at"])
+        return Response(
+            {
+                "detail": "Notification marked as read.",
+                "notification": NotificationSerializer(notification).data,
+                "unread_count": Notification.objects.filter(
+                    recipient=request.user, is_read=False
+                ).count(),
+            }
+        )
+
+
+class NotificationReadAllView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        updated = Notification.objects.filter(recipient=request.user, is_read=False).update(
+            is_read=True, read_at=timezone.now()
+        )
+        return Response({"detail": f"{updated} notification(s) marked as read.", "unread_count": 0})
+
+
+# ---------------------------------------------------------------------------
+# Public catalogue
+# ---------------------------------------------------------------------------
+
+
+class PublicResourcesView(generics.ListAPIView):
+    serializer_class = ResourceSerializer
+    permission_classes = [AllowAny]
+
+    def get_queryset(self):
+        return filtered_resources(Resource.objects.filter(is_published=True), self.request).order_by(
+            "title"
+        )
+
+
+class PublicResourceDetailView(generics.RetrieveAPIView):
+    serializer_class = ResourceSerializer
+    permission_classes = [AllowAny]
+
+    def get_queryset(self):
+        return Resource.objects.filter(is_published=True).select_related("subject")
+
+
+class PublicSubjectsView(generics.ListAPIView):
+    serializer_class = SubjectSerializer
+    permission_classes = [AllowAny]
+    pagination_class = None
+
+    def get_queryset(self):
+        return Subject.objects.filter(is_active=True, resources__is_published=True).distinct().order_by(
+            "name"
+        )
 
 
 # ---------------------------------------------------------------------------
 # Learner portal
 # ---------------------------------------------------------------------------
+
+
+def _submission_for(learner, assignment, create=True):
+    submission = StudentAssignment.objects.filter(learner=learner, assignment=assignment).first()
+    if submission is None and create:
+        submission = StudentAssignment.objects.create(learner=learner, assignment=assignment)
+    return submission
+
+
+def _attempt_for(learner, assessment, create=True):
+    attempt = StudentAssessment.objects.filter(learner=learner, assessment=assessment).first()
+    if attempt is None and create:
+        attempt = StudentAssessment.objects.create(learner=learner, assessment=assessment)
+    return attempt
+
+
+def _next_action(course, activities, completed_ids, assignments, submissions, assessments, attempts):
+    for activity in activities:
+        if activity.pk not in completed_ids:
+            return {
+                "type": "activity",
+                "label": "Continue learning activity",
+                "title": activity.title,
+                "to": f"/portal/learner/courses/{course.pk}#activity-{activity.pk}",
+            }
+    open_assignment_statuses = {
+        StudentAssignment.Status.NOT_STARTED,
+        StudentAssignment.Status.IN_PROGRESS,
+    }
+    for assignment in assignments:
+        submission = submissions.get(assignment.pk)
+        status_value = submission.status if submission else StudentAssignment.Status.NOT_STARTED
+        if status_value in open_assignment_statuses:
+            return {
+                "type": "assignment",
+                "label": "Submit assignment",
+                "title": assignment.title,
+                "due_date": assignment.due_date.isoformat(),
+                "to": f"/portal/learner/assignments#assignment-{assignment.pk}",
+            }
+    for assessment in assessments:
+        attempt = attempts.get(assessment.pk)
+        status_value = attempt.status if attempt else StudentAssessment.Status.NOT_STARTED
+        if status_value == StudentAssessment.Status.NOT_STARTED:
+            return {
+                "type": "assessment",
+                "label": "Start assessment",
+                "title": assessment.title,
+                "due_date": assessment.due_date.isoformat(),
+                "to": f"/portal/learner/assessments#assessment-{assessment.pk}",
+            }
+    return {
+        "type": "review",
+        "label": "Review your progress",
+        "title": course.title,
+        "to": "/portal/learner/progress",
+    }
+
+
+def _course_learning_payload(user, course, request=None):
+    context = {"request": request}
+    enrollment = Enrollment.objects.filter(learner=user, course=course).first()
+    activities = list(
+        Activity.objects.filter(course=course, is_published=True)
+        .select_related("resource")
+        .order_by("order_number", "id")
+    )
+    completed_ids = set(
+        active_completions(learner=user, activity__in=activities).values_list(
+            "activity_id", flat=True
+        )
+    )
+    assignments = list(
+        Assignment.objects.filter(course=course, is_published=True).order_by("due_date", "id")
+    )
+    submissions = {
+        item.assignment_id: item
+        for item in active_submissions(learner=user, assignment__in=assignments)
+    }
+    assessments = list(
+        Assessment.objects.filter(course=course, is_published=True).order_by("due_date", "id")
+    )
+    attempts = {
+        item.assessment_id: item
+        for item in active_attempts(learner=user, assessment__in=assessments)
+    }
+    activities_data = []
+    for activity in activities:
+        row = ActivitySerializer(activity, context=context).data
+        row["completed"] = activity.pk in completed_ids
+        activities_data.append(row)
+    assignments_data = []
+    for assignment in assignments:
+        row = AssignmentSerializer(assignment, context=context).data
+        submission = submissions.get(assignment.pk)
+        row["submission_status"] = submission.status if submission else StudentAssignment.Status.NOT_STARTED
+        row["submission_id"] = submission.pk if submission else None
+        row["grade"] = submission.grade if submission else None
+        row["feedback"] = submission.feedback if submission else ""
+        assignments_data.append(row)
+    assessments_data = []
+    for assessment in assessments:
+        row = AssessmentSerializer(assessment, context=context).data
+        attempt = attempts.get(assessment.pk)
+        row["attempt_status"] = attempt.status if attempt else StudentAssessment.Status.NOT_STARTED
+        row["attempt_id"] = attempt.pk if attempt else None
+        row["score"] = attempt.score if attempt else None
+        row["feedback"] = attempt.feedback if attempt else ""
+        assessments_data.append(row)
+    resources = Resource.objects.filter(subject=course.subject, is_published=True).order_by("title")
+    next_action = _next_action(
+        course, activities, completed_ids, assignments, submissions, assessments, attempts
+    )
+    return {
+        "course": CourseSerializer(course, context=context).data,
+        "progress": enrollment.progress_percentage if enrollment else 0,
+        "enrolled_at": enrollment.enrolled_at if enrollment else None,
+        "enrollment_status": enrollment.status if enrollment else None,
+        "learning_materials": ResourceSerializer(resources, many=True, context=context).data,
+        "activities": activities_data,
+        "assignments": assignments_data,
+        "assessments": assessments_data,
+        "completed_activities": len(completed_ids),
+        "total_activities": len(activities),
+        "next_action": next_action,
+    }
 
 
 class LearnerDashboardView(APIView):
@@ -224,14 +1171,41 @@ class LearnerDashboardView(APIView):
         assessments = Assessment.objects.filter(
             course__in=courses, is_published=True, due_date__gte=today
         ).select_related("course")[:5]
-        recent = ActivityCompletion.objects.filter(learner=user).select_related("activity")[:5]
+        recent = active_completions(learner=user).select_related("activity")[:5]
+
+        continue_learning = None
+        ordered_courses = list(
+            courses.select_related("subject").order_by("title")
+        )
+        ordered_courses.sort(
+            key=lambda c: (
+                -1
+                if (Enrollment.objects.filter(learner=user, course=c).values_list("progress_percentage", flat=True).first() or 0)
+                < 100
+                else 0
+            )
+        )
+        for course in ordered_courses:
+            payload = _course_learning_payload(user, course, request)
+            continue_learning = {
+                "course_id": course.pk,
+                "title": course.title,
+                "subject_name": course.subject.name,
+                "progress": payload["progress"],
+                "completed_activities": payload["completed_activities"],
+                "total_activities": payload["total_activities"],
+                "next_action": payload["next_action"],
+            }
+            if payload["progress"] < 100:
+                break
 
         return Response(
             {
                 "my_courses": courses.count(),
                 "tasks_due": assignments.count(),
                 "assessments": assessments.count(),
-                "completed_activities": ActivityCompletion.objects.filter(learner=user).count(),
+                "completed_activities": active_completions(learner=user).count(),
+                "continue_learning": continue_learning,
                 "upcoming_work": [
                     {
                         "kind": "Assignment",
@@ -264,13 +1238,32 @@ class LearnerSubjectsView(generics.ListAPIView):
         return Subject.objects.filter(courses__in=learner_courses(self.request.user)).distinct()
 
 
-class LearnerCoursesView(generics.ListAPIView):
-    serializer_class = CourseSerializer
+class LearnerCoursesView(APIView):
     permission_classes = [IsAuthenticated]
 
-    def get_queryset(self):
-        require_roles(self.request.user, User.Role.LEARNER)
-        return learner_courses(self.request.user)
+    def get(self, request):
+        require_roles(request.user, User.Role.LEARNER)
+        courses = learner_courses(request.user).select_related("subject", "institution").order_by("title")
+        rows = []
+        for course in courses:
+            payload = _course_learning_payload(request.user, course, request)
+            rows.append(
+                {
+                    "id": course.pk,
+                    "title": course.title,
+                    "description": course.description,
+                    "subject": course.subject_id,
+                    "subject_name": course.subject.name,
+                    "institution_name": course.institution.name if course.institution else "",
+                    "level": course.level,
+                    "progress": payload["progress"],
+                    "enrollment_status": payload["enrollment_status"],
+                    "completed_activities": payload["completed_activities"],
+                    "total_activities": payload["total_activities"],
+                    "next_action": payload["next_action"],
+                }
+            )
+        return Response(rows)
 
 
 class LearnerCourseDetailView(APIView):
@@ -279,25 +1272,7 @@ class LearnerCourseDetailView(APIView):
     def get(self, request, pk):
         require_roles(request.user, User.Role.LEARNER)
         course = get_object_or_404(learner_courses(request.user), pk=pk)
-        enrollment = get_object_or_404(Enrollment, learner=request.user, course=course)
-        return Response(
-            {
-                "course": CourseSerializer(course).data,
-                "progress": enrollment.progress_percentage,
-                "learning_materials": ResourceSerializer(
-                    Resource.objects.filter(subject=course.subject, is_published=True), many=True
-                ).data,
-                "activities": ActivitySerializer(
-                    Activity.objects.filter(course=course, is_published=True), many=True
-                ).data,
-                "assignments": AssignmentSerializer(
-                    Assignment.objects.filter(course=course, is_published=True), many=True
-                ).data,
-                "assessments": AssessmentSerializer(
-                    Assessment.objects.filter(course=course, is_published=True), many=True
-                ).data,
-            }
-        )
+        return Response(_course_learning_payload(request.user, course, request))
 
 
 class LearnerResourcesView(generics.ListAPIView):
@@ -306,14 +1281,6 @@ class LearnerResourcesView(generics.ListAPIView):
 
     def get_queryset(self):
         require_roles(self.request.user, User.Role.LEARNER)
-        return filtered_resources(Resource.objects.filter(is_published=True), self.request)
-
-
-class PublicResourcesView(generics.ListAPIView):
-    serializer_class = ResourceSerializer
-    permission_classes = [AllowAny]
-
-    def get_queryset(self):
         return filtered_resources(Resource.objects.filter(is_published=True), self.request)
 
 
@@ -327,13 +1294,17 @@ class LearnerAssignmentsView(APIView):
         ).select_related("course")
         rows = []
         for assignment in assignments:
-            submission, _ = StudentAssignment.objects.get_or_create(
-                learner=request.user, assignment=assignment
-            )
+            submission = _submission_for(request.user, assignment)
+            if submission.is_archived:
+                continue
             rows.append(
                 StudentAssignmentSerializer(submission, context={"request": request}).data
             )
+        rows.sort(key=lambda row: row["id"])
         return Response(rows)
+
+
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 
 
 class LearnerAssignmentDetailView(APIView):
@@ -345,9 +1316,12 @@ class LearnerAssignmentDetailView(APIView):
         assignment = get_object_or_404(
             Assignment, pk=pk, is_published=True, course__in=learner_courses(request.user)
         )
-        submission, _ = StudentAssignment.objects.get_or_create(
-            learner=request.user, assignment=assignment
-        )
+        submission = _submission_for(request.user, assignment)
+        if submission.is_archived:
+            return Response(
+                {"detail": "This submission record is not available."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
         return Response(
             StudentAssignmentSerializer(submission, context={"request": request}).data
         )
@@ -357,9 +1331,12 @@ class LearnerAssignmentDetailView(APIView):
         assignment = get_object_or_404(
             Assignment, pk=pk, is_published=True, course__in=learner_courses(request.user)
         )
-        submission, _ = StudentAssignment.objects.get_or_create(
-            learner=request.user, assignment=assignment
-        )
+        submission = _submission_for(request.user, assignment)
+        if submission.is_archived:
+            return Response(
+                {"detail": "This submission record is not available."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
         if submission.status in (
             StudentAssignment.Status.SUBMITTED,
             StudentAssignment.Status.RETURNED,
@@ -383,6 +1360,23 @@ class LearnerAssignmentDetailView(APIView):
             ),
             submitted_at=None if is_draft else timezone.now(),
         )
+        if not is_draft:
+            notify(
+                assignment.teacher,
+                f"New submission: {assignment.title}",
+                f"{request.user.full_name} submitted work for {assignment.course.title}.",
+                f"/portal/teacher/marking?submission={submission.pk}",
+                Notification.Category.ACTION,
+                actor=request.user,
+            )
+            log_event(
+                request,
+                request.user,
+                "Submitted assignment",
+                "student_assignment",
+                submission.pk,
+                details={"assignment": assignment.pk},
+            )
         return Response(
             {
                 "detail": "Your draft has been saved."
@@ -405,9 +1399,9 @@ class LearnerAssessmentsView(APIView):
         ).select_related("course")
         rows = []
         for assessment in assessments:
-            attempt, _ = StudentAssessment.objects.get_or_create(
-                learner=request.user, assessment=assessment
-            )
+            attempt = _attempt_for(request.user, assessment)
+            if attempt.is_archived:
+                continue
             rows.append(StudentAssessmentSerializer(attempt).data)
         return Response(rows)
 
@@ -420,9 +1414,12 @@ class LearnerAssessmentDetailView(APIView):
         assessment = get_object_or_404(
             Assessment, pk=pk, is_published=True, course__in=learner_courses(request.user)
         )
-        attempt, _ = StudentAssessment.objects.get_or_create(
-            learner=request.user, assessment=assessment
-        )
+        attempt = _attempt_for(request.user, assessment)
+        if attempt.is_archived:
+            return Response(
+                {"detail": "This assessment attempt is not available."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
         return Response(StudentAssessmentSerializer(attempt).data)
 
     def post(self, request, pk):
@@ -430,15 +1427,18 @@ class LearnerAssessmentDetailView(APIView):
         assessment = get_object_or_404(
             Assessment, pk=pk, is_published=True, course__in=learner_courses(request.user)
         )
-        attempt, _ = StudentAssessment.objects.get_or_create(
-            learner=request.user, assessment=assessment
-        )
+        attempt = _attempt_for(request.user, assessment)
+        if attempt.is_archived:
+            return Response(
+                {"detail": "This assessment attempt is not available."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
         if attempt.status in (StudentAssessment.Status.SUBMITTED, StudentAssessment.Status.MARKED):
             return Response(
                 {"detail": "A submission has already been recorded for this activity."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if attempt.attempt_number >= assessment.attempt_limit:
+        if attempt.attempt_number >= assessment.attempt_limit and attempt.status != StudentAssessment.Status.NOT_STARTED:
             return Response(
                 {"detail": "No further attempts are available for this assessment."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -447,6 +1447,22 @@ class LearnerAssessmentDetailView(APIView):
         attempt.status = StudentAssessment.Status.SUBMITTED
         attempt.submitted_at = timezone.now()
         attempt.save()
+        notify(
+            assessment.teacher,
+            f"Assessment submitted: {assessment.title}",
+            f"{request.user.full_name} submitted a response for {assessment.course.title}.",
+            "/portal/teacher/assessments",
+            Notification.Category.ACTION,
+            actor=request.user,
+        )
+        log_event(
+            request,
+            request.user,
+            "Submitted assessment",
+            "student_assessment",
+            attempt.pk,
+            details={"assessment": assessment.pk},
+        )
         return Response(
             {
                 "detail": "Your response has been received. The result will appear when it has been released.",
@@ -471,23 +1487,19 @@ class LearnerProgressView(APIView):
         require_roles(request.user, User.Role.LEARNER)
         courses = learner_courses(request.user)
         total_activities = Activity.objects.filter(course__in=courses, is_published=True).count()
-        completed = ActivityCompletion.objects.filter(learner=request.user).count()
+        completed = active_completions(learner=request.user).count()
         remaining = max(total_activities - completed, 0)
         return Response(
             {
                 "activities_completed": completed,
                 "activities_remaining": remaining,
-                "assessments_submitted": StudentAssessment.objects.filter(
+                "assessments_submitted": active_attempts(
                     learner=request.user, status__in=["submitted", "marked"]
                 ).count(),
-                "feedback_available": StudentAssignment.objects.filter(
-                    learner=request.user, feedback__gt=""
-                ).count()
-                + StudentAssessment.objects.filter(learner=request.user, feedback__gt="").count(),
+                "feedback_available": active_submissions(learner=request.user, feedback__gt="").count()
+                + active_attempts(learner=request.user, feedback__gt="").count(),
                 "recent_activity": ActivityCompletionSerializer(
-                    ActivityCompletion.objects.filter(learner=request.user).select_related(
-                        "activity"
-                    )[:10],
+                    active_completions(learner=request.user).select_related("activity")[:10],
                     many=True,
                 ).data,
             }
@@ -502,11 +1514,13 @@ class ActivityCompleteView(APIView):
         activity = get_object_or_404(
             Activity, pk=pk, is_published=True, course__in=learner_courses(request.user)
         )
-        completion, created = ActivityCompletion.objects.get_or_create(
-            learner=request.user, activity=activity
+        completion, created = ActivityCompletion.objects.update_or_create(
+            learner=request.user,
+            activity=activity,
+            defaults={"is_archived": False, "archived_at": None, "archived_by": None},
         )
         total = Activity.objects.filter(course=activity.course, is_published=True).count()
-        done = ActivityCompletion.objects.filter(
+        done = active_completions(
             learner=request.user, activity__course=activity.course
         ).count()
         enrollment = Enrollment.objects.filter(learner=request.user, course=activity.course).first()
@@ -533,7 +1547,7 @@ class TeacherDashboardView(APIView):
     def get(self, request):
         require_roles(request.user, User.Role.TEACHER)
         courses = teacher_courses(request.user)
-        pending = StudentAssignment.objects.filter(
+        pending = active_submissions(
             assignment__teacher=request.user, status=StudentAssignment.Status.SUBMITTED
         ).select_related("assignment", "learner")
         return Response(
@@ -578,6 +1592,9 @@ class TeacherLessonsView(generics.ListCreateAPIView):
         return Activity.objects.filter(course__in=teacher_courses(self.request.user))
 
     def perform_create(self, serializer):
+        course = serializer.validated_data["course"]
+        if course not in teacher_courses(self.request.user):
+            raise PermissionDenied(PERMISSION_MESSAGE)
         serializer.save()
 
 
@@ -620,15 +1637,70 @@ class TeacherAssessmentsView(generics.ListCreateAPIView):
         serializer.save(teacher=self.request.user)
 
 
+def _parse_grade(raw, max_marks):
+    if raw in (None, ""):
+        return None
+    try:
+        grade = float(raw)
+    except (TypeError, ValueError):
+        raise ValidationError({"grade": ["Enter a valid number."]})
+    if grade < 0 or (max_marks is not None and grade > float(max_marks)):
+        raise ValidationError(
+            {"grade": [f"Enter a result between 0 and {max_marks}."]}
+        )
+    return grade
+
+
+def _finalize_submission(request, submission, grade, feedback, return_to_learner):
+    submission.grade = grade
+    submission.feedback = feedback or ""
+    submission.status = (
+        StudentAssignment.Status.RETURNED
+        if return_to_learner
+        else StudentAssignment.Status.GRADED
+    )
+    submission.reviewed_at = timezone.now()
+    submission.save()
+    notify(
+        submission.learner,
+        f"Feedback available: {submission.assignment.title}",
+        "Your teacher has reviewed your submission. Open your assignments to read the feedback.",
+        f"/portal/learner/assignments#assignment-{submission.assignment_id}",
+        Notification.Category.LEARNING,
+        actor=request.user,
+    )
+    log_event(
+        request,
+        request.user,
+        "Reviewed assignment submission",
+        "student_assignment",
+        submission.pk,
+        details={"status": submission.status, "grade": str(submission.grade) if submission.grade is not None else None},
+    )
+
+
 class TeacherMarkingView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         require_roles(request.user, User.Role.TEACHER)
-        submissions = StudentAssignment.objects.filter(
-            assignment__teacher=request.user,
-            status=StudentAssignment.Status.SUBMITTED,
-        ).select_related("assignment", "learner")
+        submissions = active_submissions(assignment__teacher=request.user).select_related(
+            "assignment", "assignment__course", "learner"
+        )
+        status_filter = request.query_params.get("status", "submitted")
+        if status_filter and status_filter != "all":
+            submissions = submissions.filter(status=status_filter)
+        course_id = request.query_params.get("course")
+        if course_id:
+            submissions = submissions.filter(assignment__course_id=course_id)
+        search = request.query_params.get("search", "").strip()
+        if search:
+            submissions = submissions.filter(
+                Q(learner__full_name__icontains=search)
+                | Q(assignment__title__icontains=search)
+                | Q(submission_text__icontains=search)
+            )
+        submissions = submissions.order_by("-submitted_at", "-id")
         return Response(
             StudentAssignmentSerializer(submissions, context={"request": request}, many=True).data
         )
@@ -636,22 +1708,27 @@ class TeacherMarkingView(APIView):
     def post(self, request, pk):
         require_roles(request.user, User.Role.TEACHER)
         submission = get_object_or_404(
-            StudentAssignment, pk=pk, assignment__teacher=request.user
+            StudentAssignment, pk=pk, assignment__teacher=request.user, is_archived=False
         )
-        grade = request.data.get("grade")
-        if grade not in (None, ""):
-            try:
-                submission.grade = float(grade)
-            except (TypeError, ValueError):
-                return Response({"detail": "Enter a valid number."}, status=status.HTTP_400_BAD_REQUEST)
-        submission.feedback = request.data.get("feedback", "")
-        submission.status = (
-            StudentAssignment.Status.RETURNED
-            if request.data.get("return_to_learner")
-            else StudentAssignment.Status.GRADED
+        is_draft = bool(request.data.get("draft"))
+        grade = _parse_grade(request.data.get("grade"), submission.assignment.max_marks)
+        feedback = request.data.get("feedback", "") or ""
+        if is_draft:
+            submission.grade_draft = grade
+            submission.feedback_draft = feedback
+            submission.draft_saved_at = timezone.now()
+            submission.save(update_fields=["grade_draft", "feedback_draft", "draft_saved_at"])
+            return Response(
+                {
+                    "detail": "Draft feedback saved. The learner will not see it until you finalise the review.",
+                    "submission": StudentAssignmentSerializer(
+                        submission, context={"request": request}
+                    ).data,
+                }
+            )
+        _finalize_submission(
+            request, submission, grade, feedback, bool(request.data.get("return_to_learner"))
         )
-        submission.reviewed_at = timezone.now()
-        submission.save()
         return Response(
             {
                 "detail": "Your changes have been saved.",
@@ -660,6 +1737,98 @@ class TeacherMarkingView(APIView):
                 ).data,
             }
         )
+
+
+class TeacherMarkingBulkView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        require_roles(request.user, User.Role.TEACHER)
+        ids = request.data.get("ids") or []
+        action = request.data.get("action") or "grade"
+        if not isinstance(ids, list) or not ids:
+            raise ValidationError({"ids": ["Select at least one submission."]})
+        submissions = list(
+            active_submissions(assignment__teacher=request.user, pk__in=ids).select_related(
+                "assignment", "learner"
+            )
+        )
+        if len(submissions) != len({int(value) for value in ids}):
+            raise ValidationError(
+                {"ids": ["One or more selected submissions are not available for your account."]}
+            )
+        feedback = request.data.get("feedback", "") or ""
+        raw_grade = request.data.get("grade")
+        if action == "draft":
+            for submission in submissions:
+                grade = _parse_grade(
+                    raw_grade if raw_grade not in (None, "") else submission.grade_draft,
+                    submission.assignment.max_marks,
+                )
+                submission.grade_draft = grade
+                submission.feedback_draft = feedback or submission.feedback_draft
+                submission.draft_saved_at = timezone.now()
+                submission.save(update_fields=["grade_draft", "feedback_draft", "draft_saved_at"])
+            return Response(
+                {"detail": f"Draft feedback saved for {len(submissions)} submission(s).", "updated_count": len(submissions)}
+            )
+        if action not in ("grade", "return"):
+            raise ValidationError({"action": ["Choose grade, return or draft."]})
+        for submission in submissions:
+            grade = _parse_grade(
+                raw_grade if raw_grade not in (None, "") else submission.grade,
+                submission.assignment.max_marks,
+            )
+            _finalize_submission(
+                request,
+                submission,
+                grade,
+                feedback or submission.feedback,
+                action == "return",
+            )
+        return Response(
+            {
+                "detail": f"Updated {len(submissions)} submission(s).",
+                "updated_count": len(submissions),
+            }
+        )
+
+
+class FeedbackTemplateListCreateView(generics.ListCreateAPIView):
+    serializer_class = FeedbackTemplateSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = None
+
+    def get_queryset(self):
+        require_roles(self.request.user, User.Role.TEACHER)
+        return FeedbackTemplate.objects.filter(teacher=self.request.user)
+
+    def perform_create(self, serializer):
+        require_roles(self.request.user, User.Role.TEACHER)
+        if FeedbackTemplate.objects.filter(
+            teacher=self.request.user, title__iexact=serializer.validated_data.get("title", "").strip()
+        ).exists():
+            raise ValidationError({"title": ["You already have a reusable comment with this title."]})
+        serializer.save(teacher=self.request.user)
+
+
+class FeedbackTemplateDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = FeedbackTemplateSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        require_roles(self.request.user, User.Role.TEACHER)
+        return FeedbackTemplate.objects.filter(teacher=self.request.user)
+
+    def perform_update(self, serializer):
+        require_roles(self.request.user, User.Role.TEACHER)
+        title = serializer.validated_data.get("title", serializer.instance.title).strip()
+        duplicate = FeedbackTemplate.objects.filter(
+            teacher=self.request.user, title__iexact=title
+        ).exclude(pk=serializer.instance.pk)
+        if duplicate.exists():
+            raise ValidationError({"title": ["You already have a reusable comment with this title."]})
+        serializer.save()
 
 
 class TeacherProgressView(APIView):
@@ -726,6 +1895,75 @@ class ParentDashboardView(APIView):
         )
 
 
+def _learner_timeline(learner):
+    events = []
+    for completion in active_completions(learner=learner).select_related("activity", "activity__course")[:50]:
+        events.append(
+            {
+                "kind": "activity",
+                "kind_label": "Activity completed",
+                "title": completion.activity.title,
+                "detail": completion.activity.course.title,
+                "status": "completed",
+                "timestamp": completion.completed_at,
+            }
+        )
+    for submission in active_submissions(learner=learner).select_related("assignment", "assignment__course"):
+        timestamp = submission.reviewed_at or submission.submitted_at
+        if timestamp is None:
+            continue
+        events.append(
+            {
+                "kind": "assignment",
+                "kind_label": "Assignment",
+                "title": submission.assignment.title,
+                "detail": submission.assignment.course.title,
+                "status": submission.status,
+                "status_label": submission.get_status_display(),
+                "feedback": submission.feedback,
+                "grade": str(submission.grade) if submission.grade is not None else None,
+                "max_marks": str(submission.assignment.max_marks),
+                "timestamp": timestamp,
+            }
+        )
+    for attempt in active_attempts(learner=learner).select_related("assessment", "assessment__course"):
+        timestamp = attempt.marked_at or attempt.submitted_at
+        if timestamp is None:
+            continue
+        events.append(
+            {
+                "kind": "assessment",
+                "kind_label": "Assessment",
+                "title": attempt.assessment.title,
+                "detail": attempt.assessment.course.title,
+                "status": attempt.status,
+                "status_label": attempt.get_status_display(),
+                "feedback": attempt.feedback,
+                "score": str(attempt.score) if attempt.score is not None else None,
+                "max_marks": str(attempt.assessment.max_marks),
+                "timestamp": timestamp,
+            }
+        )
+    for result in Result.objects.filter(learner=learner, released=True).select_related("course")[:50]:
+        events.append(
+            {
+                "kind": "result",
+                "kind_label": "Result released",
+                "title": result.title,
+                "detail": result.course.title if result.course else "",
+                "status": "released",
+                "status_label": "Released",
+                "feedback": result.feedback,
+                "score": str(result.score) if result.score is not None else None,
+                "timestamp": result.released_at or result.created_at,
+            }
+        )
+    events.sort(key=lambda item: item["timestamp"], reverse=True)
+    for item in events:
+        item["timestamp"] = item["timestamp"].isoformat()
+    return events[:50]
+
+
 class ParentLearnerDataView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -740,7 +1978,7 @@ class ParentLearnerDataView(APIView):
         if section == "progress":
             courses = learner_courses(learner)
             total = Activity.objects.filter(course__in=courses, is_published=True).count()
-            done = ActivityCompletion.objects.filter(learner=learner).count()
+            done = active_completions(learner=learner).count()
             return Response(
                 {
                     "courses": courses.count(),
@@ -749,9 +1987,9 @@ class ParentLearnerDataView(APIView):
                 }
             )
         if section == "assignments":
-            submissions = StudentAssignment.objects.filter(learner=learner).select_related("assignment")[
-                :20
-            ]
+            submissions = active_submissions(learner=learner).select_related(
+                "assignment", "assignment__course"
+            )[:20]
             return Response(
                 StudentAssignmentSerializer(submissions, context={"request": request}, many=True).data
             )
@@ -759,15 +1997,22 @@ class ParentLearnerDataView(APIView):
             results = Result.objects.filter(learner=learner, released=True)
             return Response(ResultSerializer(results, many=True).data)
         if section == "feedback":
-            rows = StudentAssignment.objects.filter(learner=learner, feedback__gt="").select_related(
+            assignment_rows = active_submissions(learner=learner, feedback__gt="").select_related(
                 "assignment"
             )[:20]
-            return Response(
-                [
-                    {"title": row.assignment.title, "feedback": row.feedback}
-                    for row in rows
-                ]
-            )
+            assessment_rows = active_attempts(learner=learner, feedback__gt="").select_related(
+                "assessment"
+            )[:20]
+            rows = [
+                {"title": row.assignment.title, "kind": "Assignment", "feedback": row.feedback}
+                for row in assignment_rows
+            ] + [
+                {"title": row.assessment.title, "kind": "Assessment", "feedback": row.feedback}
+                for row in assessment_rows
+            ]
+            return Response(rows)
+        if section == "timeline":
+            return Response(_learner_timeline(learner))
         raise PermissionDenied("Unknown section.")
 
 
@@ -795,6 +2040,10 @@ class SchoolDashboardView(APIView):
                 "teachers": users.filter(role=User.Role.TEACHER).count(),
                 "classes": Course.objects.filter(institution=institution).count(),
                 "subjects": Subject.objects.filter(courses__institution=institution).distinct().count(),
+                "teaching_assignments": TeachingAssignment.objects.filter(
+                    course__institution=institution, is_active=True
+                ).count(),
+                "enrolments": Enrollment.objects.filter(course__institution=institution).count(),
             }
         )
 
@@ -806,9 +2055,14 @@ class SchoolUsersView(generics.ListAPIView):
     def get_queryset(self):
         require_roles(self.request.user, User.Role.SCHOOL_ADMIN)
         role = self.request.query_params.get("role")
-        users = User.objects.filter(institution=self.request.user.institution)
+        search = self.request.query_params.get("search", "").strip()
+        users = User.objects.filter(institution=self.request.user.institution).select_related("institution")
         if role:
             users = users.filter(role=role)
+        if search:
+            users = users.filter(
+                Q(full_name__icontains=search) | Q(email__icontains=search)
+            )
         return users
 
 
@@ -818,7 +2072,7 @@ class SchoolClassesView(generics.ListAPIView):
 
     def get_queryset(self):
         require_roles(self.request.user, User.Role.SCHOOL_ADMIN)
-        return Course.objects.filter(institution=self.request.user.institution)
+        return Course.objects.filter(institution=self.request.user.institution).select_related("subject")
 
 
 class SubjectListView(generics.ListAPIView):
@@ -835,424 +2089,287 @@ class SubjectListView(generics.ListAPIView):
         return Subject.objects.none()
 
 
-class SchoolEnrollmentsView(generics.ListAPIView):
+class SchoolEnrollmentsView(generics.ListCreateAPIView):
     serializer_class = EnrollmentSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
         require_roles(self.request.user, User.Role.SCHOOL_ADMIN)
-        return Enrollment.objects.filter(course__institution=self.request.user.institution).select_related(
-            "learner", "course"
+        queryset = Enrollment.objects.filter(
+            course__institution=self.request.user.institution
+        ).select_related("learner", "course", "course__subject")
+        status_filter = self.request.query_params.get("status")
+        search = self.request.query_params.get("search", "").strip()
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
+        if search:
+            queryset = queryset.filter(
+                Q(learner__full_name__icontains=search) | Q(course__title__icontains=search)
+            )
+        return queryset.order_by("-enrolled_at")
+
+    def _validate_institution(self, serializer):
+        user = self.request.user
+        institution = user.institution
+        if institution is None:
+            raise ValidationError({"detail": "Your account is not linked to an institution."})
+        learner = serializer.validated_data.get("learner", getattr(serializer.instance, "learner", None))
+        course = serializer.validated_data.get("course", getattr(serializer.instance, "course", None))
+        if learner is None or learner.institution_id != institution.id or learner.role != User.Role.LEARNER:
+            raise ValidationError(
+                {"learner": ["Select a learner from your institution."]}
+            )
+        if course is None or course.institution_id != institution.id:
+            raise ValidationError({"course": ["Select a class from your institution."]})
+
+    def perform_create(self, serializer):
+        require_roles(self.request.user, User.Role.SCHOOL_ADMIN)
+        self._validate_institution(serializer)
+        obj = serializer.save()
+        log_event(
+            self.request,
+            self.request.user,
+            "Enrolled learner in class",
+            "enrolment",
+            obj.pk,
+            after=snapshot(obj),
         )
 
 
-# ---------------------------------------------------------------------------
-# KLB administration portal
-# ---------------------------------------------------------------------------
+class SchoolEnrollmentDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = EnrollmentSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        require_roles(self.request.user, User.Role.SCHOOL_ADMIN)
+        return Enrollment.objects.filter(
+            course__institution=self.request.user.institution
+        ).select_related("learner", "course")
+
+    def perform_update(self, serializer):
+        require_roles(self.request.user, User.Role.SCHOOL_ADMIN)
+        institution = self.request.user.institution
+        before = snapshot(serializer.instance)
+        learner = serializer.validated_data.get("learner", serializer.instance.learner)
+        course = serializer.validated_data.get("course", serializer.instance.course)
+        if learner.institution_id != institution.id or learner.role != User.Role.LEARNER:
+            raise ValidationError({"learner": ["Select a learner from your institution."]})
+        if course.institution_id != institution.id:
+            raise ValidationError({"course": ["Select a class from your institution."]})
+        obj = serializer.save()
+        log_event(
+            self.request,
+            self.request.user,
+            "Updated enrolment",
+            "enrolment",
+            obj.pk,
+            before=before,
+            after=snapshot(obj),
+        )
+
+    def perform_destroy(self, instance):
+        require_roles(self.request.user, User.Role.SCHOOL_ADMIN)
+        before = snapshot(instance)
+        pk = instance.pk
+        instance.delete()
+        log_event(self.request, self.request.user, "Removed enrolment", "enrolment", pk, before=before)
 
 
-def _admin_log(request, action, details=None):
-    AuditLog.objects.create(actor=request.user, action=action, details=details or {})
+class SchoolTeachingAssignmentsView(generics.ListCreateAPIView):
+    serializer_class = TeachingAssignmentSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        require_roles(self.request.user, User.Role.SCHOOL_ADMIN)
+        queryset = TeachingAssignment.objects.filter(
+            course__institution=self.request.user.institution
+        ).select_related("teacher", "course", "assigned_by")
+        search = self.request.query_params.get("search", "").strip()
+        if search:
+            queryset = queryset.filter(
+                Q(teacher__full_name__icontains=search) | Q(course__title__icontains=search)
+            )
+        return queryset
+
+    def perform_create(self, serializer):
+        require_roles(self.request.user, User.Role.SCHOOL_ADMIN)
+        if self.request.user.institution is None:
+            raise ValidationError({"detail": "Your account is not linked to an institution."})
+        obj = serializer.save(assigned_by=self.request.user)
+        log_event(
+            self.request,
+            self.request.user,
+            "Assigned teacher to class",
+            "teaching_assignment",
+            obj.pk,
+            after=snapshot(obj),
+        )
 
 
-class AdminDashboardView(APIView):
+class SchoolTeachingAssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = TeachingAssignmentSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        require_roles(self.request.user, User.Role.SCHOOL_ADMIN)
+        return TeachingAssignment.objects.filter(
+            course__institution=self.request.user.institution
+        ).select_related("teacher", "course")
+
+    def perform_update(self, serializer):
+        require_roles(self.request.user, User.Role.SCHOOL_ADMIN)
+        before = snapshot(serializer.instance)
+        obj = serializer.save()
+        log_event(
+            self.request,
+            self.request.user,
+            "Updated teacher assignment",
+            "teaching_assignment",
+            obj.pk,
+            before=before,
+            after=snapshot(obj),
+        )
+
+    def perform_destroy(self, instance):
+        require_roles(self.request.user, User.Role.SCHOOL_ADMIN)
+        before = snapshot(instance)
+        pk = instance.pk
+        instance.delete()
+        log_event(
+            self.request,
+            self.request.user,
+            "Removed teacher assignment",
+            "teaching_assignment",
+            pk,
+            before=before,
+        )
+
+
+class SchoolLearnerProgressView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        require_roles(request.user, User.Role.ADMIN)
-        today = timezone.localdate()
-        role_counts = {
-            row["role"]: row["count"]
-            for row in User.objects.values("role").annotate(count=Count("id"))
-        }
-        users_by_role = [
-            {"role": value, "label": label, "count": role_counts.get(value, 0)}
-            for value, label in User.Role.choices
-        ]
-        activity_trend = []
-        for offset in range(6, -1, -1):
-            day = today - timedelta(days=offset)
-            activity_trend.append(
-                {
-                    "date": day.isoformat(),
-                    "label": day.strftime("%a %d"),
-                    "count": AuditLog.objects.filter(created_at__date=day).count(),
-                }
+        require_roles(request.user, User.Role.SCHOOL_ADMIN)
+        institution = request.user.institution
+        if institution is None:
+            return Response({"summary": {}, "results": []})
+        search = request.query_params.get("search", "").strip()
+        status_filter = request.query_params.get("status", "")
+        learners = User.objects.filter(institution=institution, role=User.Role.LEARNER).order_by(
+            "full_name"
+        )
+        if search:
+            learners = learners.filter(
+                Q(full_name__icontains=search) | Q(email__icontains=search)
             )
+        rows = []
+        today = timezone.localdate()
+        for learner in learners:
+            enrolments = list(
+                Enrollment.objects.filter(learner=learner, course__institution=institution)
+                .select_related("course")
+                .order_by("course__title")
+            )
+            courses = [item.course for item in enrolments]
+            course_ids = [course.pk for course in courses]
+            total_activities = Activity.objects.filter(
+                course_id__in=course_ids, is_published=True
+            ).count()
+            completed = active_completions(
+                learner=learner, activity__course_id__in=course_ids
+            ).count()
+            assignments = Assignment.objects.filter(
+                course_id__in=course_ids, is_published=True
+            )
+            submissions = active_submissions(learner=learner, assignment__in=assignments)
+            submitted_ids = set(
+                submissions.filter(
+                    status__in=[
+                        StudentAssignment.Status.SUBMITTED,
+                        StudentAssignment.Status.RETURNED,
+                        StudentAssignment.Status.GRADED,
+                    ]
+                ).values_list("assignment_id", flat=True)
+            )
+            overdue = assignments.filter(due_date__lt=today).exclude(pk__in=submitted_ids).exists()
+            assessments = Assessment.objects.filter(
+                course_id__in=course_ids, is_published=True
+            )
+            attempts_submitted = active_attempts(
+                learner=learner,
+                assessment__in=assessments,
+                status__in=[StudentAssessment.Status.SUBMITTED, StudentAssessment.Status.MARKED],
+            ).count()
+            progress = (
+                round(sum(item.progress_percentage for item in enrolments) / len(enrolments))
+                if enrolments
+                else 0
+            )
+            timestamps = []
+            latest_completion = (
+                active_completions(learner=learner).order_by("-completed_at").values_list(
+                    "completed_at", flat=True
+                ).first()
+            )
+            latest_submission = (
+                active_submissions(learner=learner).order_by("-submitted_at").values_list(
+                    "submitted_at", flat=True
+                ).first()
+            )
+            latest_attempt = (
+                active_attempts(learner=learner).order_by("-submitted_at").values_list(
+                    "submitted_at", flat=True
+                ).first()
+            )
+            timestamps.extend([latest_completion, latest_submission, latest_attempt])
+            timestamps = [value for value in timestamps if value]
+            last_activity = max(timestamps).isoformat() if timestamps else None
+            no_progress = bool(enrolments) and progress == 0
+            needs_attention = bool(enrolments) and (progress < 50 or overdue or no_progress)
+            row = {
+                "id": learner.pk,
+                "learner_name": learner.full_name,
+                "email": learner.email,
+                "class_count": len(courses),
+                "classes": [course.title for course in courses],
+                "progress": progress,
+                "activities_completed": completed,
+                "activities_total": total_activities,
+                "assignments_submitted": len(submitted_ids),
+                "assignments_total": assignments.count(),
+                "assessments_submitted": attempts_submitted,
+                "assessments_total": assessments.count(),
+                "overdue_assignment": overdue,
+                "last_activity": last_activity,
+                "needs_attention": needs_attention,
+                "status": "needs_attention" if needs_attention else ("no_enrolment" if not enrolments else "on_track"),
+                "status_label": "Needs attention"
+                if needs_attention
+                else ("No class enrolment" if not enrolments else "On track"),
+            }
+            if status_filter and row["status"] != status_filter:
+                continue
+            rows.append(row)
+        rows.sort(key=lambda row: (-int(row["needs_attention"]), row["learner_name"].lower()))
         return Response(
             {
-                "institutions": Institution.objects.count(),
-                "users": User.objects.count(),
-                "subjects": Subject.objects.count(),
-                "courses": Course.objects.count(),
-                "published_courses": Course.objects.filter(is_published=True).count(),
-                "resources": Resource.objects.count(),
-                "published_resources": Resource.objects.filter(is_published=True).count(),
-                "enrolments": Enrollment.objects.count(),
-                "assignments": Assignment.objects.count(),
-                "assessments": Assessment.objects.count(),
-                "parent_links": ParentLink.objects.count(),
-                "activity_logs": AuditLog.objects.count(),
-                "users_by_role": users_by_role,
-                "activity_trend": activity_trend,
+                "summary": {
+                    "learners": len(rows),
+                    "needs_attention": sum(1 for row in rows if row["needs_attention"]),
+                    "on_track": sum(1 for row in rows if row["status"] == "on_track"),
+                    "no_enrolment": sum(1 for row in rows if row["status"] == "no_enrolment"),
+                },
+                "results": rows,
             }
         )
 
 
-class AdminInstitutionsView(generics.ListCreateAPIView):
-    serializer_class = InstitutionSerializer
-    permission_classes = [IsAuthenticated]
-
-    def get_queryset(self):
-        require_roles(self.request.user, User.Role.ADMIN)
-        return Institution.objects.all().order_by("name")
-
-    def perform_create(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Created institution", {"id": obj.id, "name": obj.name})
-
-
-class AdminInstitutionDetailView(generics.RetrieveUpdateDestroyAPIView):
-    serializer_class = InstitutionSerializer
-    permission_classes = [IsAuthenticated]
-    queryset = Institution.objects.all()
-
-    def perform_update(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Updated institution", {"id": obj.id, "name": obj.name})
-
-    def perform_destroy(self, instance):
-        require_roles(self.request.user, User.Role.ADMIN)
-        _admin_log(self.request, "Deleted institution", {"id": instance.id, "name": instance.name})
-        instance.delete()
-
-
-class AdminUsersView(generics.ListCreateAPIView):
-    permission_classes = [IsAuthenticated]
-
-    def get_queryset(self):
-        require_roles(self.request.user, User.Role.ADMIN)
-        return User.objects.all().select_related("institution").order_by("full_name")
-
-    def get_serializer_class(self):
-        return AdminUserWriteSerializer if self.request.method == "POST" else UserSerializer
-
-    def perform_create(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        user = serializer.save()
-        _admin_log(self.request, "Created user", {"id": user.id, "email": user.email, "role": user.role})
-
-
-class AdminUserDetailView(generics.RetrieveUpdateDestroyAPIView):
-    permission_classes = [IsAuthenticated]
-    queryset = User.objects.all()
-
-    def get_serializer_class(self):
-        return AdminUserWriteSerializer if self.request.method in ("PUT", "PATCH") else UserSerializer
-
-    def perform_update(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        user = serializer.save()
-        _admin_log(self.request, "Updated user", {"id": user.id, "email": user.email, "role": user.role})
-
-    def perform_destroy(self, instance):
-        require_roles(self.request.user, User.Role.ADMIN)
-        if instance == self.request.user:
-            raise PermissionDenied("You cannot delete your own account while signed in.")
-        _admin_log(self.request, "Deleted user", {"id": instance.id, "email": instance.email})
-        instance.delete()
-
-
-class AdminCurriculumView(generics.ListCreateAPIView):
-    serializer_class = SubjectSerializer
-    permission_classes = [IsAuthenticated]
-
-    def get_queryset(self):
-        require_roles(self.request.user, User.Role.ADMIN)
-        return Subject.objects.all().order_by("name")
-
-    def perform_create(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Created subject", {"id": obj.id, "name": obj.name})
-
-
-class AdminCurriculumDetailView(generics.RetrieveUpdateDestroyAPIView):
-    serializer_class = SubjectSerializer
-    permission_classes = [IsAuthenticated]
-    queryset = Subject.objects.all()
-
-    def perform_update(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Updated subject", {"id": obj.id, "name": obj.name})
-
-    def perform_destroy(self, instance):
-        require_roles(self.request.user, User.Role.ADMIN)
-        _admin_log(self.request, "Deleted subject", {"id": instance.id, "name": instance.name})
-        instance.delete()
-
-
-class AdminDigitalLibraryView(generics.ListCreateAPIView):
-    serializer_class = ResourceSerializer
-    permission_classes = [IsAuthenticated]
-
-    def get_queryset(self):
-        require_roles(self.request.user, User.Role.ADMIN)
-        return Resource.objects.all().select_related("subject").order_by("title")
-
-    def perform_create(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Added digital library resource", {"id": obj.id, "title": obj.title})
-
-
-class AdminDigitalLibraryDetailView(generics.RetrieveUpdateDestroyAPIView):
-    serializer_class = ResourceSerializer
-    permission_classes = [IsAuthenticated]
-    queryset = Resource.objects.all()
-
-    def perform_update(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Updated digital library resource", {"id": obj.id, "title": obj.title})
-
-    def perform_destroy(self, instance):
-        require_roles(self.request.user, User.Role.ADMIN)
-        _admin_log(self.request, "Deleted digital library resource", {"id": instance.id, "title": instance.title})
-        instance.delete()
-
-
-class AdminCoursesView(generics.ListCreateAPIView):
-    serializer_class = CourseSerializer
-    permission_classes = [IsAuthenticated]
-
-    def get_queryset(self):
-        require_roles(self.request.user, User.Role.ADMIN)
-        return Course.objects.all().select_related("subject", "institution").order_by("title")
-
-    def perform_create(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Created course", {"id": obj.id, "title": obj.title})
-
-
-class AdminCourseDetailView(generics.RetrieveUpdateDestroyAPIView):
-    serializer_class = CourseSerializer
-    permission_classes = [IsAuthenticated]
-    queryset = Course.objects.all()
-
-    def perform_update(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Updated course", {"id": obj.id, "title": obj.title})
-
-    def perform_destroy(self, instance):
-        require_roles(self.request.user, User.Role.ADMIN)
-        _admin_log(self.request, "Deleted course", {"id": instance.id, "title": instance.title})
-        instance.delete()
-
-
-class AdminEnrollmentsView(generics.ListCreateAPIView):
-    serializer_class = EnrollmentSerializer
-    permission_classes = [IsAuthenticated]
-
-    def get_queryset(self):
-        require_roles(self.request.user, User.Role.ADMIN)
-        return Enrollment.objects.all().select_related("learner", "course").order_by("-enrolled_at")
-
-    def perform_create(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Created enrolment", {"id": obj.id, "learner": obj.learner_id, "course": obj.course_id})
-
-
-class AdminEnrollmentDetailView(generics.RetrieveUpdateDestroyAPIView):
-    serializer_class = EnrollmentSerializer
-    permission_classes = [IsAuthenticated]
-    queryset = Enrollment.objects.all()
-
-    def perform_update(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Updated enrolment", {"id": obj.id})
-
-    def perform_destroy(self, instance):
-        require_roles(self.request.user, User.Role.ADMIN)
-        _admin_log(self.request, "Deleted enrolment", {"id": instance.id})
-        instance.delete()
-
-
-class AdminLearningContentView(generics.ListCreateAPIView):
-    serializer_class = ActivitySerializer
-    permission_classes = [IsAuthenticated]
-
-    def get_queryset(self):
-        require_roles(self.request.user, User.Role.ADMIN)
-        return Activity.objects.all().select_related("course", "resource").order_by("course__title", "order_number")
-
-    def perform_create(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Created learning activity", {"id": obj.id, "title": obj.title})
-
-
-class AdminLearningContentDetailView(generics.RetrieveUpdateDestroyAPIView):
-    serializer_class = ActivitySerializer
-    permission_classes = [IsAuthenticated]
-    queryset = Activity.objects.all()
-
-    def perform_update(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Updated learning activity", {"id": obj.id, "title": obj.title})
-
-    def perform_destroy(self, instance):
-        require_roles(self.request.user, User.Role.ADMIN)
-        _admin_log(self.request, "Deleted learning activity", {"id": instance.id, "title": instance.title})
-        instance.delete()
-
-
-class AdminAssignmentsView(generics.ListCreateAPIView):
-    serializer_class = AssignmentSerializer
-    permission_classes = [IsAuthenticated]
-
-    def get_queryset(self):
-        require_roles(self.request.user, User.Role.ADMIN)
-        return Assignment.objects.all().select_related("course", "teacher").order_by("-due_date")
-
-    def perform_create(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Created assignment", {"id": obj.id, "title": obj.title})
-
-
-class AdminAssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
-    serializer_class = AssignmentSerializer
-    permission_classes = [IsAuthenticated]
-    queryset = Assignment.objects.all()
-
-    def perform_update(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Updated assignment", {"id": obj.id, "title": obj.title})
-
-    def perform_destroy(self, instance):
-        require_roles(self.request.user, User.Role.ADMIN)
-        _admin_log(self.request, "Deleted assignment", {"id": instance.id, "title": instance.title})
-        instance.delete()
-
-
-class AdminAssessmentsView(generics.ListCreateAPIView):
-    serializer_class = AssessmentSerializer
-    permission_classes = [IsAuthenticated]
-
-    def get_queryset(self):
-        require_roles(self.request.user, User.Role.ADMIN)
-        return Assessment.objects.all().select_related("course", "teacher").order_by("-due_date")
-
-    def perform_create(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Created assessment", {"id": obj.id, "title": obj.title})
-
-
-class AdminAssessmentDetailView(generics.RetrieveUpdateDestroyAPIView):
-    serializer_class = AssessmentSerializer
-    permission_classes = [IsAuthenticated]
-    queryset = Assessment.objects.all()
-
-    def perform_update(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Updated assessment", {"id": obj.id, "title": obj.title})
-
-    def perform_destroy(self, instance):
-        require_roles(self.request.user, User.Role.ADMIN)
-        _admin_log(self.request, "Deleted assessment", {"id": instance.id, "title": instance.title})
-        instance.delete()
-
-
-class AdminResultsView(generics.ListCreateAPIView):
-    serializer_class = ResultSerializer
-    permission_classes = [IsAuthenticated]
-
-    def get_queryset(self):
-        require_roles(self.request.user, User.Role.ADMIN)
-        return Result.objects.all().select_related("learner", "course").order_by("-created_at")
-
-    def perform_create(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Created result", {"id": obj.id, "learner": obj.learner_id})
-
-
-class AdminResultDetailView(generics.RetrieveUpdateDestroyAPIView):
-    serializer_class = ResultSerializer
-    permission_classes = [IsAuthenticated]
-    queryset = Result.objects.all()
-
-    def perform_update(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Updated result", {"id": obj.id})
-
-    def perform_destroy(self, instance):
-        require_roles(self.request.user, User.Role.ADMIN)
-        _admin_log(self.request, "Deleted result", {"id": instance.id})
-        instance.delete()
-
-
-class AdminParentLinksView(generics.ListCreateAPIView):
-    serializer_class = ParentLinkSerializer
-    permission_classes = [IsAuthenticated]
-
-    def get_queryset(self):
-        require_roles(self.request.user, User.Role.ADMIN, User.Role.SCHOOL_ADMIN)
-        return ParentLink.objects.all().select_related("parent", "learner").order_by("-created_at")
-
-    def perform_create(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN, User.Role.SCHOOL_ADMIN)
-        obj = serializer.save(created_by=self.request.user)
-        _admin_log(self.request, "Created parent link", {"id": obj.id, "parent": obj.parent_id, "learner": obj.learner_id})
-
-
-class AdminParentLinkDetailView(generics.RetrieveUpdateDestroyAPIView):
-    serializer_class = ParentLinkSerializer
-    permission_classes = [IsAuthenticated]
-    queryset = ParentLink.objects.all()
-
-    def perform_update(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN, User.Role.SCHOOL_ADMIN)
-        obj = serializer.save()
-        _admin_log(self.request, "Updated parent link", {"id": obj.id})
-
-    def perform_destroy(self, instance):
-        require_roles(self.request.user, User.Role.ADMIN, User.Role.SCHOOL_ADMIN)
-        _admin_log(self.request, "Deleted parent link", {"id": instance.id})
-        instance.delete()
-
-
-class AdminActivityLogsView(generics.ListCreateAPIView):
-    serializer_class = AuditLogSerializer
-    permission_classes = [IsAuthenticated]
-
-    def get_queryset(self):
-        require_roles(self.request.user, User.Role.ADMIN)
-        return AuditLog.objects.all().select_related("actor").order_by("-created_at")
-
-    def perform_create(self, serializer):
-        require_roles(self.request.user, User.Role.ADMIN)
-        serializer.save(actor=self.request.user)
-
-
-class AdminActivityLogDetailView(generics.RetrieveUpdateDestroyAPIView):
-    serializer_class = AuditLogSerializer
-    permission_classes = [IsAuthenticated]
-    queryset = AuditLog.objects.all()
-
-    def perform_destroy(self, instance):
-        require_roles(self.request.user, User.Role.ADMIN)
-        instance.delete()
+# Global search, saved filters and admin views live in dedicated modules.
+from .search_views import (  # noqa: E402
+    GlobalSearchView,
+    RecentItemClearView,
+    RecentItemRecordView,
+    SavedFilterDetailView,
+    SavedFilterListCreateView,
+)
+from .admin_views import *  # noqa: E402,F401,F403

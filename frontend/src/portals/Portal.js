@@ -1,8 +1,12 @@
 ﻿import React, { useEffect, useMemo, useState } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { api, download } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { portalCopy } from "../data/copy";
+import { EmptyState, ErrorPanel, LoadingBlock, useToast } from "../components/ui/Feedback";
+import { useDirtyGuard } from "../hooks/useUnsavedChanges";
+import { AccountProfile, GlobalSearch, NotificationsBell, OnboardingBanner } from "./PortalFeatures";
+import { AdminDashboardControls, CourseDetail, CurriculumTree, LearnerHome, MarkingQueue, ParentTimeline, SchoolWorkflow, ServerDataTable } from "./PortalWorkflows";
 
 const pair = (value, fallback) =>
   Array.isArray(value) ? { title: value[0], text: value[1] } : { title: fallback, text: value || "" };
@@ -203,6 +207,7 @@ const NAV_GROUPS = {
     dashboard: "Overview",
     learners: "People", teachers: "People",
     classes: "Academics", subjects: "Academics", enrolments: "Academics",
+    "teaching-assignments": "Academics", "learner-progress": "Academics",
     reports: "Insights", settings: "Administration", profile: "Account",
   },
   admin: {
@@ -213,6 +218,7 @@ const NAV_GROUPS = {
     content: "Curriculum and content", assignments: "Curriculum and content",
     assessments: "Curriculum and content", results: "Curriculum and content",
     library: "Resources",
+    "activity-completions": "Learner records", submissions: "Learner records", "assessment-attempts": "Learner records",
     logs: "System", profile: "System",
   },
   parent: {
@@ -311,6 +317,48 @@ const ADMIN_RESOURCES = {
     ],
     list: ["title","resource_type_label","subject_name","level","is_published"],
   },
+  "activity-completions": {
+    label: "Activity completion",
+    endpoint: "/api/admin/activity-completions/",
+    archive: true,
+    entity: "activity_completion",
+    fields: [
+      { name: "learner", label: "Learner", type: "ref", ref: "users", refFilter: (u) => u.role === "learner", optionLabel: "full_name", optionValue: "id", required: true },
+      { name: "activity", label: "Activity", type: "ref", ref: "content", optionLabel: "title", optionValue: "id", required: true },
+    ],
+    list: ["learner_name","activity_title","course_title","completed_at","is_archived"],
+  },
+  submissions: {
+    label: "Learner submission",
+    endpoint: "/api/admin/submissions/",
+    archive: true,
+    entity: "student_assignment",
+    fields: [
+      { name: "learner", label: "Learner", type: "ref", ref: "users", refFilter: (u) => u.role === "learner", optionLabel: "full_name", optionValue: "id", required: true },
+      { name: "assignment", label: "Assignment", type: "ref", ref: "assignments", optionLabel: "title", optionValue: "id", required: true },
+      { name: "status", label: "Status", type: "select", options: [["not_started","Not started"],["in_progress","In progress"],["submitted","Submitted"],["graded","Graded"],["returned","Returned"]], default: "submitted" },
+      { name: "submission_text", label: "Submission text", type: "textarea" },
+      { name: "grade", label: "Grade", type: "number" },
+      { name: "feedback", label: "Feedback", type: "textarea" },
+    ],
+    list: ["learner_name","assignment","status","grade","submitted_at","reviewed_at","is_archived"],
+  },
+  "assessment-attempts": {
+    label: "Assessment attempt",
+    endpoint: "/api/admin/assessment-attempts/",
+    archive: true,
+    entity: "student_assessment",
+    fields: [
+      { name: "learner", label: "Learner", type: "ref", ref: "users", refFilter: (u) => u.role === "learner", optionLabel: "full_name", optionValue: "id", required: true },
+      { name: "assessment", label: "Assessment", type: "ref", ref: "assessments", optionLabel: "title", optionValue: "id", required: true },
+      { name: "status", label: "Status", type: "select", options: [["not_started","Not started"],["in_progress","In progress"],["submitted","Submitted"],["graded","Graded"]], default: "submitted" },
+      { name: "response_text", label: "Response", type: "textarea" },
+      { name: "score", label: "Score", type: "number" },
+      { name: "feedback", label: "Feedback", type: "textarea" },
+      { name: "attempt_number", label: "Attempt number", type: "number", default: 1 },
+    ],
+    list: ["learner_name","assessment","status","score","attempt_number","submitted_at","is_archived"],
+  },
   content: {
     label: "Learning activity",
     endpoint: "/api/admin/learning-content/",
@@ -390,14 +438,24 @@ const ADMIN_RESOURCES = {
   },
 };
 
-function sectionFromLocation(pathname, base) {
+function parsePortalLocation(pathname, base) {
   const remainder = pathname.slice(base.length).replace(/^\/+|\/+$/g, "");
-  return remainder || "dashboard";
+  if (!remainder) return { section: "dashboard", id: null };
+  const [section, id] = remainder.split("/");
+  return { section: section || "dashboard", id: id || null };
 }
 function normaliseRows(data) {
   if (Array.isArray(data)) return data;
   if (Array.isArray(data?.results)) return data.results;
   return [];
+}
+function buildQuery(params) {
+  const search = new URLSearchParams();
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value) search.set(key, value);
+  });
+  const text = search.toString();
+  return text ? `?${text}` : "";
 }
 function titleForSection(config, section) {
   if (section === "dashboard") return config.title;
@@ -1415,16 +1473,4 @@ export default function Portal({ role }) {
           <p className="portal-user">Signed in as <strong>{user?.full_name}</strong> · {user?.role_label}</p>
           <div className="portal-topbar-actions">
             <Link className="button button-secondary button-small" to="/">Public site</Link>
-            <button className="button button-primary button-small" type="button" onClick={onSignOut}>Sign out</button>
-          </div>
-        </div>
-
-        {role === "parent" ? <ParentContent config={config} /> : isAdmin ? <AdminSectionView config={config} section={section} /> : <SectionView config={config} section={section} />}
-      </div>
-    </div>
-  );
-}
-
-export function defaultPortalPath(role) {
-  return ROLE_CONFIG[role]?.base || "/portal";
-}
+            <button className="button button-primary button-small" type="button" onC
