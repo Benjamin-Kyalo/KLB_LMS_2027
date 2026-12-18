@@ -1,4 +1,4 @@
-﻿"""Global search, recent items and saved table filters."""
+"""Global search, recent items and saved table filters."""
 
 from django.db.models import Q
 from django.utils import timezone
@@ -80,14 +80,14 @@ class GlobalSearchView(APIView):
         # Admin / school admin: users and institutions
         if role in (User.Role.ADMIN,) or user.is_superuser:
             for row in User.objects.filter(Q(full_name__icontains=q) | Q(email__icontains=q)).select_related("institution")[:limit]:
-                add("user", row.pk, row.full_name, f"{row.email} · {row.get_role_display()}", f"/portal/admin/users?focus={row.pk}", "Users")
+                add("user", row.pk, row.full_name, f"{row.email}  |  {row.get_role_display()}", f"/portal/admin/users?focus={row.pk}", "Users")
             for row in Institution.objects.filter(Q(name__icontains=q) | Q(code__icontains=q))[:limit]:
                 add("institution", row.pk, row.name, row.code, f"/portal/admin/institutions?focus={row.pk}", "Institutions")
         elif role == User.Role.SCHOOL_ADMIN and user.institution_id:
             for row in User.objects.filter(institution=user.institution).filter(Q(full_name__icontains=q) | Q(email__icontains=q))[:limit]:
                 section = "Learners" if row.role == User.Role.LEARNER else "Teachers"
                 link = f"/portal/school/{'learners' if row.role == User.Role.LEARNER else 'teachers'}?search={q}"
-                add("user", row.pk, row.full_name, f"{row.email} · {row.get_role_display()}", link, section)
+                add("user", row.pk, row.full_name, f"{row.email}  |  {row.get_role_display()}", link, section)
 
         # Subjects
         from learning.models import Subject
@@ -105,7 +105,7 @@ class GlobalSearchView(APIView):
             subjects = subjects.none()
             subject_link = lambda s: "#"
         for row in subjects[:limit]:
-            add("subject", row.pk, row.name, f"{row.get_level_display()} · {row.code}", subject_link(row), "Subjects")
+            add("subject", row.pk, row.name, f"{row.get_level_display()}  |  {row.code}", subject_link(row), "Subjects")
 
         # Courses
         courses = Course.objects.select_related("subject", "institution")

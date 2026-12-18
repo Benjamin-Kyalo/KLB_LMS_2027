@@ -61,11 +61,21 @@ function App() {
       <InteractionEnhancements key={location.pathname} />
       <SkipLink />
       {!isPortal ? <Header /> : null}
-      {!isPortal && settings.marquee_enabled && settings.marquee_text ? (
+      {!isPortal && (settings.marquee_enabled || settings.announcements?.length) && (
+        settings.marquee_text || settings.announcements?.length
+      ) ? (
         <div className="klb-marquee" role="region" aria-label="Announcements">
           <div className="klb-marquee-track">
-            <span>{settings.marquee_text}</span>
-            <span aria-hidden="true">{settings.marquee_text}</span>
+            <span>
+              {[settings.marquee_text, ...settings.announcements.map((item) => item.message || item.title)]
+                .filter(Boolean)
+                .join("    ")}
+            </span>
+            <span aria-hidden="true">
+              {[settings.marquee_text, ...settings.announcements.map((item) => item.message || item.title)]
+                .filter(Boolean)
+                .join("    ")}
+            </span>
           </div>
         </div>
       ) : null}

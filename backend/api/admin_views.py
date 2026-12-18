@@ -1,4 +1,4 @@
-﻿"""Admin CRUD, dashboard, audit, curriculum and table endpoints."""
+"""Admin CRUD, dashboard, audit, curriculum and table endpoints."""
 
 import json
 from datetime import datetime, timedelta

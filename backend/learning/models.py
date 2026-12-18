@@ -762,3 +762,37 @@ class SiteSetting(models.Model):
     @classmethod
     def current(cls):
         return cls.objects.get_or_create(pk=1)[0]
+
+
+class Announcement(models.Model):
+    title = models.CharField(max_length=180)
+    message = models.TextField()
+    link = models.CharField(max_length=255, blank=True)
+    link_label = models.CharField(max_length=80, blank=True)
+    is_active = models.BooleanField(default=True)
+    starts_at = models.DateTimeField(null=True, blank=True)
+    ends_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.title
+
+
+class Promotion(models.Model):
+    title = models.CharField(max_length=180)
+    subtitle = models.TextField(blank=True)
+    image = models.FileField(upload_to="promotions/")
+    link = models.CharField(max_length=255, blank=True)
+    link_label = models.CharField(max_length=80, blank=True)
+    order_number = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["order_number", "-created_at"]
+
+    def __str__(self):
+        return self.title

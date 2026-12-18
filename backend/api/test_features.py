@@ -13,6 +13,7 @@ from learning.models import (
     Activity,
     ActivityCompletion,
     Achievement,
+    Announcement,
     CalendarEvent,
     Course,
     CourseCompetency,
@@ -23,6 +24,7 @@ from learning.models import (
     LearnerAchievement,
     Notification,
     ParentLink,
+    Promotion,
     SavedFilter,
     SiteSetting,
     StudentAssessment,
@@ -530,6 +532,39 @@ class FeatureTests(TestCase):
             format="json",
         )
         self.assertEqual(post.status_code, 201)
+
+    def test_admin_announcements_and_promotions(self):
+        Announcement.objects.create(
+            title="Library update",
+            message="New learning resources are available.",
+            is_active=True,
+        )
+        public_announcements = self.client.get("/api/announcements/")
+        self.assertEqual(public_announcements.status_code, 200)
+        self.assertEqual(public_announcements.data[0]["title"], "Library update")
+
+        self.authenticate(
+            email="admin@example.com",
+            password="AdminPass123",
+        )
+        created = self.client.post(
+            "/api/admin/announcements/",
+            {"title": "Term notice", "message": "Term dates have been updated.", "is_active": True},
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201)
+        detail = self.client.patch(
+            f"/api/admin/announcements/{created.data['id']}/",
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(detail.status_code, 200)
+        self.assertFalse(detail.data["is_active"])
+        deleted = self.client.delete(f"/api/admin/announcements/{created.data['id']}/")
+        self.assertEqual(deleted.status_code, 204)
+
+        public_promotions = self.client.get("/api/promotions/")
+        self.assertEqual(public_promotions.status_code, 200)
 
     def test_public_contact_submission(self):
         response = self.client.post(

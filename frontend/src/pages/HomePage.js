@@ -52,6 +52,29 @@ export default function HomePage() {
         </div>
       </section>
 
+      {settings.promotions?.length ? (
+        <section className="public-promotions" aria-label="Featured learning updates">
+          <div className="container promotion-grid">
+            {settings.promotions.map((promotion) => (
+              <article className="promotion-card" key={promotion.id}>
+                {promotion.image_url ? (
+                  <img src={promotion.image_url} alt="" loading="lazy" />
+                ) : null}
+                <div>
+                  <h2>{promotion.title}</h2>
+                  {promotion.subtitle ? <p>{promotion.subtitle}</p> : null}
+                  {promotion.link ? (
+                    <Link className="text-link" to={promotion.link}>
+                      {promotion.link_label || "View details"}
+                    </Link>
+                  ) : null}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       <section className="learning-capabilities" aria-label="KLB Learn capabilities">
         <div className="container capability-grid">
           {[

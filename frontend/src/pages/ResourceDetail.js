@@ -36,7 +36,7 @@ export default function ResourceDetail() {
       <PageIntro title={resource?.title || "Resource details"} text={resources.detailText} />
       <section className="section">
         <div className="container narrow">
-          <p><Link className="text-link" to="/learning-resources">← Back to learning resources</Link></p>
+          <p><Link className="text-link" to="/learning-resources">Back to learning resources</Link></p>
           {loading ? <LoadingBlock label="Loading resource details…" lines={6} /> : null}
           {error ? <ErrorPanel title="Resource unavailable" message={error} /> : null}
           {resource ? (

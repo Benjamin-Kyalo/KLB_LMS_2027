@@ -1,4 +1,4 @@
-﻿import re
+import re
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
@@ -10,6 +10,7 @@ from learning.models import (
     Activity,
     ActivityCompletion,
     AcademicTerm,
+    Announcement,
     AssignmentRubric,
     Assessment,
     Assignment,
@@ -18,6 +19,7 @@ from learning.models import (
     Course,
     CourseCompetency,
     CurriculumCompetency,
+    ContactMessage,
     Discussion,
     DiscussionPost,
     Enrollment,
@@ -26,6 +28,7 @@ from learning.models import (
     Notification,
     SiteSetting,
     ParentLink,
+    Promotion,
     RecentItem,
     Resource,
     Result,
@@ -740,6 +743,44 @@ class LearnerAchievementSerializer(serializers.ModelSerializer):
             "achievement_icon", "awarded_at", "awarded_by",
         )
         read_only_fields = ("learner", "awarded_at", "awarded_by")
+
+
+class ContactMessageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ContactMessage
+        fields = (
+            "id", "name", "email", "phone", "topic", "message",
+            "status", "created_at", "replied_at",
+        )
+        read_only_fields = ("name", "email", "phone", "topic", "message", "created_at")
+
+
+class AnnouncementSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Announcement
+        fields = (
+            "id", "title", "message", "link", "link_label", "is_active",
+            "starts_at", "ends_at", "created_at",
+        )
+        read_only_fields = ("created_at",)
+
+
+class PromotionSerializer(serializers.ModelSerializer):
+    image_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Promotion
+        fields = (
+            "id", "title", "subtitle", "image", "image_url", "link",
+            "link_label", "order_number", "is_active", "created_at",
+        )
+        read_only_fields = ("created_at",)
+
+    def get_image_url(self, obj):
+        if not obj.image:
+            return ""
+        request = self.context.get("request")
+        return request.build_absolute_uri(obj.image.url) if request else obj.image.url
 
 
 class SiteSettingSerializer(serializers.ModelSerializer):

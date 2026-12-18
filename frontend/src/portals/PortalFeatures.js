@@ -456,7 +456,7 @@ function AccountSecurity() {
         {data && (
           data.sessions.length ? data.sessions.map((session) => (
             <div className="session-row" key={session.id}>
-              <div><strong>{session.device}{session.current ? " (this device)" : ""}</strong><p className="muted">{session.ip_address || "IP not recorded"} · Last seen {new Date(session.last_seen_at).toLocaleString()}</p></div>
+              <div><strong>{session.device}{session.current ? " (this device)" : ""}</strong><p className="muted">{session.ip_address || "IP not recorded"}  |  Last seen {new Date(session.last_seen_at).toLocaleString()}</p></div>
               <span className={session.is_active ? "status-pill active" : "status-pill"}>{session.is_active ? "Active" : "Signed out"}</span>
               {session.is_active && !session.current ? <button type="button" className="text-link" onClick={() => revoke(session.id)}>Sign out</button> : null}
             </div>

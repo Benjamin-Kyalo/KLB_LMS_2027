@@ -18,6 +18,8 @@ const defaults = {
   logo_url: "/assets/brand/klb-logo-full.png",
   favicon_url: "/assets/brand/klb-favicon.png",
   hero_image_url: "",
+  announcements: [],
+  promotions: [],
 };
 
 const SiteSettingsContext = createContext(defaults);
@@ -27,12 +29,18 @@ export function SiteSettingsProvider({ children }) {
 
   useEffect(() => {
     let active = true;
-    api.get("/api/site-settings/")
-      .then((data) => {
+    Promise.all([
+      api.get("/api/site-settings/"),
+      api.get("/api/announcements/"),
+      api.get("/api/promotions/"),
+    ])
+      .then(([data, announcements, promotions]) => {
         if (!active) return;
         setSettings({
           ...defaults,
           ...data,
+          announcements: Array.isArray(announcements) ? announcements : [],
+          promotions: Array.isArray(promotions) ? promotions : [],
           logo_url: data.logo_url || defaults.logo_url,
           favicon_url: data.favicon_url || defaults.favicon_url,
         });

@@ -84,7 +84,7 @@ export const home = {
     },
     {
       title: "Schools",
-      text: "Manage the institution’s use of KLB Learn through the school access and administration arrangements provided by KLB.",
+      text: "Manage the institution's use of KLB Learn through the school access and administration arrangements provided by KLB.",
     },
     {
       title: "TVET",
@@ -97,37 +97,37 @@ export const home = {
   klbLink: "About Kenya Literature Bureau",
   faqs: [
     {
-      question: "What is KLB Learn?",
+      question: "What is KLB Learn",
       answer:
         "KLB Learn is a digital learning platform from Kenya Literature Bureau PLC. It provides an online space for educational resources and learning activities made available through the platform.",
     },
     {
-      question: "Who can use KLB Learn?",
+      question: "Who can use KLB Learn",
       answer:
-        "Access is based on the programmes, institutions and user accounts enabled for the platform. If you are a learner, teacher or parent, contact your school or institution for access information.",
+        "Access is based on the programmes, institution's and user accounts enabled for the platform. If you are a learner, teacher or parent, contact your school or institution for access information.",
     },
     {
-      question: "How do I sign in?",
+      question: "How do I sign in",
       answer:
         "Select Sign In and enter the account details provided to you. If you cannot access your account, use the account-help instructions or contact your school or institution administrator.",
     },
     {
-      question: "Are all resources approved for every grade and subject?",
+      question: "Are all resources approved for every grade and subject",
       answer:
         "No. Resource details and any applicable approval information must be checked for each title or item. Do not assume that every resource is approved for every grade, subject or curriculum.",
     },
     {
-      question: "Can I access KLB Learn without an internet connection?",
+      question: "Can I access KLB Learn without an internet connection",
       answer:
         "Offline access depends on the resource, device and features enabled for your account. Check the availability information shown for the resource. If no offline option is shown, an internet connection may be required.",
     },
     {
-      question: "Does KLB Learn replace teachers or printed books?",
+      question: "Does KLB Learn replace teachers or printed books",
       answer:
         "KLB Learn is intended to support teaching and learning. It does not replace the guidance of teachers, the learning arrangements of an institution or printed resources that a learner is required to use.",
     },
     {
-      question: "Where can I get help?",
+      question: "Where can I get help",
       answer:
         "For school or course access, contact your school or institution administrator. For general enquiries to Kenya Literature Bureau, use the contact details on the Contact KLB page.",
     },
@@ -140,7 +140,7 @@ export const about = {
   title: "About KLB Learn",
   introHeading: "A digital learning space from Kenya Literature Bureau.",
   introText:
-    "KLB Learn is the digital learning platform of Kenya Literature Bureau PLC. It brings educational content and learning activities into an online environment for learners, teachers and participating institutions.",
+    "KLB Learn is the digital learning platform of Kenya Literature Bureau PLC. It brings educational content and learning activities into an online environment for learners, teachers and participating institution's.",
   sections: [
     {
       heading: "Learning content at the centre.",
@@ -157,9 +157,9 @@ export const about = {
   ],
   vision: "Transforming lives through publishing and printing solutions.",
   mission: "To provide high-quality, creative and impactful publishing and printing.",
-  values: "Quality  |  Professionalism  |  Integrity  |  Customer focus  |  Creativity and innovation",
+  values: "Quality, professionalism, integrity, customer focus, creativity and innovation",
   closing:
-    "KLB Learn forms part of KLB’s wider publishing and educational content environment. Its role is to support access to digital learning resources while maintaining a clear connection to KLB’s publishing work.",
+    "KLB Learn forms part of KLB's wider publishing and educational content environment. Its role is to support access to digital learning resources while maintaining a clear connection to KLB's publishing work.",
 };
 
 export const resources = {
@@ -213,12 +213,12 @@ export const resources = {
 
 export const schools = {
   title: "For Schools",
-  heading: "Bring your school’s digital learning resources into one place.",
+  heading: "Bring your school's digital learning resources into one place.",
   text: "KLB Learn provides a digital environment for participating schools to organise learning resources and support classroom activities. The tools available to each school depend on its account and platform configuration.",
   cta: "Enquire About School Access",
   supportHeading: "Support for school learning",
   supportText:
-    "Schools need clear ways to share learning resources, communicate learning tasks and follow the work assigned to learners. KLB Learn is designed to bring these activities together within the school’s digital learning environment.",
+    "Schools need clear ways to share learning resources, communicate learning tasks and follow the work assigned to learners. KLB Learn is designed to bring these activities together within the school's digital learning environment.",
   benefits: [
     { title: "Organise learning resources", text: "Make available the learning materials assigned to classes, subjects or courses." },
     { title: "Support classroom activities", text: "Use the platform to share lessons, activities and assignments where these tools are enabled." },
@@ -231,7 +231,7 @@ export const schools = {
       text: "Use the school administration tools provided for managing authorised users, classes and learning arrangements.",
     },
   ],
-  arrangementsHeading: "Designed around your school’s arrangements",
+  arrangementsHeading: "Designed around your school's arrangements",
   arrangementsText:
     "Access, user roles, learning content and administrative permissions are configured according to the arrangements approved for each participating institution. Contact KLB to discuss school access and implementation requirements.",
   closingHeading: "Discuss KLB Learn for your school.",
@@ -266,7 +266,7 @@ export const teachers = {
   feedbackHeading: "Keep feedback useful and specific",
   feedbackText:
     "Give learners clear feedback that explains what they have done well, what needs attention and what they should do next. Use the assessment criteria provided for the activity.",
-  closingHeading: "Ready to continue with your classes?",
+  closingHeading: "Ready to continue with your classes",
   closingText: "Sign in to open the classes, resources and teaching tools assigned to your account.",
   closingButton: "Sign In",
 };
@@ -289,7 +289,7 @@ export const learners = {
       text: "Read the comments and results shared with you. Use them to identify what you understand and what you should practise again.",
     },
   ],
-  helpHeading: "Need help accessing your learning?",
+  helpHeading: "Need help accessing your learning",
   helpText: "If you cannot see a subject, course or assignment you expect to find, contact your teacher or school administrator.",
   closingButton: "Sign In",
 };
@@ -305,10 +305,10 @@ export const parents = {
   features: [
     "View linked learners. See only the learner records connected to your authorised account.",
     "Review learning activity. Check the activities and assignments made visible to you.",
-    "Read teacher feedback. Review comments and guidance shared by the learner’s teacher.",
+    "Read teacher feedback. Review comments and guidance shared by the learner's teacher.",
     "Support learning at home. Use the information shared by the school to help the learner plan and complete their work.",
   ],
-  privacyHeading: "Your access and the learner’s privacy",
+  privacyHeading: "Your access and the learner's privacy",
   privacyText:
     "Parent access is controlled. You may only view learner information that you are authorised to access. If a learner is linked to the wrong account or you believe that someone has accessed information without permission, contact the school or the platform administrator immediately.",
   closingButton: "Sign In",
@@ -317,7 +317,7 @@ export const parents = {
 export const tvet = {
   title: "For TVET and Skills Training",
   heading: "Bring course resources and training activities together.",
-  text: "KLB Learn can provide a digital space for training institutions to make course resources available, organise learning activities and record assessment information where the relevant tools are configured.",
+  text: "KLB Learn can provide a digital space for training institution's to make course resources available, organise learning activities and record assessment information where the relevant tools are configured.",
   cta: "Enquire About Institutional Access",
   sectionHeading: "Support learning across knowledge and practical skills",
   sectionText:
@@ -331,7 +331,7 @@ export const tvet = {
   importantLabel: "IMPORTANT INFORMATION",
   importantText:
     "KLB Learn is a learning platform. Use of the platform does not, by itself, confer accreditation, register a qualification or award a certificate. Qualification and certification decisions remain with the relevant authorised institution or body.",
-  closingHeading: "Discuss your institution’s training needs.",
+  closingHeading: "Discuss your institution's training needs.",
   closingText:
     "Contact Kenya Literature Bureau to discuss the learning content and platform arrangements relevant to your institution.",
   closingButton: "Contact KLB",
@@ -339,7 +339,7 @@ export const tvet = {
 
 export const help = {
   title: "Help and Support",
-  heading: "How can we help you?",
+  heading: "How can we help you",
   text: "Find help with signing in, accessing learning resources and using the tools available in KLB Learn.",
   searchPlaceholder: "Search help topics",
   categories: [
@@ -350,7 +350,7 @@ export const help = {
   ],
   faqs: [
     {
-      question: "I cannot sign in. What should I do?",
+      question: "I cannot sign in. What should I do",
       answer:
         "Check that you are using the correct username and password provided for your account. Make sure that Caps Lock is not affecting your password entry. If the problem continues, use the password recovery option if it is enabled or contact your school or institution administrator.",
     },
@@ -375,11 +375,11 @@ export const help = {
         "Check whether the resource is available to your account and whether your device can open its file format. If the problem continues, contact your school administrator or use the KLB contact details below.",
     },
     {
-      question: "Who should I contact for school access?",
+      question: "Who should I contact for school access",
       answer: "Contact your school or institution administrator first. They can confirm whether your account has been created and assigned the correct access.",
     },
   ],
-  caution: "Do not send your password, one-time verification code or another person’s personal information when requesting help.",
+  caution: "Do not send your password, one-time verification code or another person's personal information when requesting help.",
 };
 
 export const contact = {
@@ -406,8 +406,8 @@ export const authCopy = {
   passwordPlaceholder: "Enter your password",
   rememberMe: "Remember me on this device",
   signInButton: "Sign In",
-  forgotPassword: "Forgot Password?",
-  noAccount: "Do not have access to KLB Learn? Contact your school, institution or KLB administrator.",
+  forgotPassword: "Forgot Password",
+  noAccount: "Do not have access to KLB Learn Contact your school, institution or KLB administrator.",
   recoveryHeading: "Reset Your Password",
   recoveryText:
     "Enter the email address or username associated with your account. If the account is eligible for password recovery, instructions will be sent using the registered recovery method.",
@@ -421,7 +421,7 @@ export const portalCopy = {
     dashboard: "My Learning Dashboard",
     intro: "Welcome back. Continue your learning, check upcoming work and review feedback shared with you.",
     summary: ["My Courses", "Tasks Due", "Assessments", "Completed Activities"],
-    upcoming: "What’s Coming Up",
+    upcoming: "What's Coming Up",
     upcomingText: "Review the activities and assessments that have been assigned to you.",
     recent: "Recent Learning Activity",
     recentText: "See the learning activities you have opened or completed recently.",
@@ -470,11 +470,11 @@ export const portalCopy = {
     progress: ["Learning Progress", "Review recorded learning activities and progress information shared by the school or institution."],
     assignments: ["Assignments", "See the assignments made visible to you and check their due dates and status."],
     results: ["Results", "View results that have been released for the learner linked to your account."],
-    feedback: ["Teacher Feedback", "Read comments and guidance shared by the learner’s teacher."],
+    feedback: ["Teacher Feedback", "Read comments and guidance shared by the learner's teacher."],
     emptyLearners: "No learners are currently linked to your account. Contact the school or institution administrator if you expected to see a learner here.",
     noReleasedResults: "No results have been released for this learner.",
     accessMessage: "You can view only the learner information authorised for your account. If you believe that a record is linked incorrectly, contact the school or institution immediately.",
-    contactGuidance: "For questions about a learner’s course, assignment or assessment, contact the school or institution responsible for that learner.",
+    contactGuidance: "For questions about a learner's course, assignment or assessment, contact the school or institution responsible for that learner.",
   },
   school: {
     dashboard: "School Administration",

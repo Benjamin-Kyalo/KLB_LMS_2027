@@ -1,4 +1,4 @@
-﻿from django.urls import path
+from django.urls import path
 
 from . import views
 
@@ -35,6 +35,8 @@ urlpatterns = [
     path("public/resources/<int:pk>/", views.PublicResourceDetailView.as_view(), name="public-resource-detail"),
     path("public/subjects/", views.PublicSubjectsView.as_view(), name="public-subjects"),
     path("site-settings/", views.public_site_settings, name="public-site-settings"),
+    path("announcements/", views.public_announcements, name="public-announcements"),
+    path("promotions/", views.public_promotions, name="public-promotions"),
     path("contact/", views.contact_submission, name="contact-submission"),
 
     # Learner portal
@@ -93,6 +95,12 @@ urlpatterns = [
     path("admin/dashboard/", views.AdminDashboardView.as_view(), name="admin-dashboard"),
     path("admin/dashboard/export/", views.AdminDashboardExportView.as_view(), name="admin-dashboard-export"),
     path("admin/site-settings/", views.AdminSiteSettingView.as_view(), name="admin-site-settings"),
+    path("admin/announcements/", views.AdminAnnouncementView.as_view(), name="admin-announcements"),
+    path("admin/announcements/<int:pk>/", views.AdminAnnouncementDetailView.as_view(), name="admin-announcement-detail"),
+    path("admin/promotions/", views.AdminPromotionView.as_view(), name="admin-promotions"),
+    path("admin/promotions/<int:pk>/", views.AdminPromotionDetailView.as_view(), name="admin-promotion-detail"),
+    path("admin/contact-messages/", views.AdminContactMessageView.as_view(), name="admin-contact-messages"),
+    path("admin/contact-messages/<int:pk>/", views.AdminContactMessageDetailView.as_view(), name="admin-contact-message-detail"),
     path("admin/curriculum-tree/", views.AdminCurriculumTreeView.as_view(), name="admin-curriculum-tree"),
     path("admin/bulk/<str:entity>/", views.AdminBulkActionView.as_view(), name="admin-bulk-action"),
 

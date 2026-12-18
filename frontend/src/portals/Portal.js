@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api, download } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -161,6 +161,9 @@ const ROLE_CONFIG = {
       ["parent-links", "Parent Links"],
       ["logs", "Activity Logs"],
       ["appearance", "Brand & Public Content"],
+      ["announcements", "Announcements"],
+      ["promotions", "Promotional Slides"],
+      ["contact-messages", "Contact Messages"],
       ["profile", "My Profile"],
     ],
     endpoints: {
@@ -178,6 +181,9 @@ const ROLE_CONFIG = {
       "parent-links": "/api/admin/parent-links/",
       logs: "/api/admin/activity-logs/",
       appearance: "/api/admin/site-settings/",
+      announcements: "/api/admin/announcements/",
+      promotions: "/api/admin/promotions/",
+      "contact-messages": "/api/admin/contact-messages/",
       profile: "/api/profile/",
     },
     copy: portalCopy.admin,
@@ -244,7 +250,9 @@ const NAV_GROUPS = {
     assessments: "Curriculum and content", results: "Curriculum and content",
     library: "Resources",
     "activity-completions": "Learner records", submissions: "Learner records", "assessment-attempts": "Learner records",
-    logs: "System", appearance: "Content and branding", profile: "System",
+    logs: "System", appearance: "Content and branding",
+    announcements: "Content and branding", promotions: "Content and branding",
+    "contact-messages": "Communication", profile: "System",
   },
   parent: {
     dashboard: "Overview",
@@ -450,6 +458,49 @@ const ADMIN_RESOURCES = {
       { name: "is_active", label: "Active", type: "checkbox", default: true },
     ],
     list: ["parent_name","learner_name","relationship","is_active","created_at"],
+  },
+  announcements: {
+    label: "Announcement",
+    endpoint: "/api/admin/announcements/",
+    fields: [
+      { name: "title", label: "Title", type: "text", required: true },
+      { name: "message", label: "Announcement text", type: "textarea", required: true },
+      { name: "link", label: "Link", type: "text", placeholder: "/learning-resources" },
+      { name: "link_label", label: "Link label", type: "text", placeholder: "View resources" },
+      { name: "starts_at", label: "Starts", type: "text", placeholder: "Optional date or leave blank" },
+      { name: "ends_at", label: "Ends", type: "text", placeholder: "Optional date or leave blank" },
+      { name: "is_active", label: "Active", type: "checkbox", default: true },
+    ],
+    list: ["title","message","link_label","is_active","created_at"],
+  },
+  promotions: {
+    label: "Promotional slide",
+    endpoint: "/api/admin/promotions/",
+    fields: [
+      { name: "title", label: "Title", type: "text", required: true },
+      { name: "subtitle", label: "Description", type: "textarea" },
+      { name: "image", label: "Image", type: "file", required: false },
+      { name: "link", label: "Link", type: "text", placeholder: "/learning-resources" },
+      { name: "link_label", label: "Button label", type: "text", placeholder: "View details" },
+      { name: "order_number", label: "Display order", type: "number", default: 0 },
+      { name: "is_active", label: "Active", type: "checkbox", default: true },
+    ],
+    list: ["title","subtitle","order_number","is_active","created_at"],
+  },
+  "contact-messages": {
+    label: "Contact message",
+    endpoint: "/api/admin/contact-messages/",
+    allowCreate: false,
+    fields: [
+      { name: "name", label: "Name", type: "text" },
+      { name: "email", label: "Email", type: "email" },
+      { name: "phone", label: "Phone", type: "text" },
+      { name: "topic", label: "Topic", type: "text" },
+      { name: "message", label: "Message", type: "textarea" },
+      { name: "status", label: "Status", type: "select", options: [["new","New"],["reviewing","Reviewing"],["resolved","Resolved"],["closed","Closed"]], default: "new" },
+      { name: "replied_at", label: "Replied at", type: "text", placeholder: "Optional timestamp" },
+    ],
+    list: ["name","email","topic","status","created_at","replied_at"],
   },
   logs: {
     label: "Activity log",
@@ -883,6 +934,7 @@ function payloadFor(resource, form, isEdit) {
   const payload = {};
   for (const field of resource.fields) {
     let value = form[field.name];
+    if (field.type === "file") continue;
     if (field.type === "password") {
       if (value) payload[field.name] = value;
       else if (field.createRequired && !isEdit) payload[field.name] = value;
@@ -959,11 +1011,24 @@ function AdminManager({ resourceKey }) {
     setSaving(true); setError(""); setNotice("");
     try {
       const payload = payloadFor(resource, form, Boolean(editing));
+      const hasFiles = resource.fields.some((field) => field.type === "file" && form[field.name] instanceof File);
+      let requestPayload = payload;
+      if (hasFiles) {
+        requestPayload = new FormData();
+        Object.entries(payload).forEach(([key, value]) => {
+          if (value !== null && value !== undefined) requestPayload.append(key, typeof value === "boolean" ? String(value) : value);
+        });
+        resource.fields.forEach((field) => {
+          if (field.type === "file" && form[field.name] instanceof File) {
+            requestPayload.append(field.name, form[field.name]);
+          }
+        });
+      }
       if (editing) {
-        await api.patch(`${resource.endpoint}${editing.id}/`, payload);
+        await api.patch(`${resource.endpoint}${editing.id}/`, requestPayload);
         setNotice(`${resource.label} updated.`);
       } else {
-        await api.post(resource.endpoint, payload);
+        await api.post(resource.endpoint, requestPayload);
         setNotice(`${resource.label} created.`);
       }
       closeForm();
@@ -1025,6 +1090,18 @@ function AdminManager({ resourceKey }) {
           </div>
           <div className="admin-form-grid">
             {resource.fields.map((field) => {
+              if (field.type === "file") {
+                return (
+                  <label key={field.name} className="admin-field">
+                    <span>{field.label}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(event) => onChange(field, event.target.files?.[0] || null)}
+                    />
+                  </label>
+                );
+              }
               if (field.type === "checkbox") {
                 return (
                   <label key={field.name} className="checkbox-row admin-field">
@@ -1083,7 +1160,7 @@ function AdminManager({ resourceKey }) {
         {!loading && !filtered.length ? (
           <div className="empty-state">
             <h3>{rows.length ? "No matching records" : `No ${resource.label.toLowerCase()} records yet`}</h3>
-            <p>{rows.length ? "Try a different search." : `Use “Add ${resource.label.toLowerCase()}” to create the first record.`}</p>
+            <p>{rows.length ? "Try a different search." : `Use "Add ${resource.label.toLowerCase()}" to create the first record.`}</p>
           </div>
         ) : (
           <RecordList rows={filtered} resource={resource} onEdit={resource.allowEdit === false ? null : openEdit} onDelete={resource.allowDelete === false ? null : remove} />
@@ -1118,7 +1195,7 @@ function LearnerAssignments({ rows, refresh }) {
               <p className="eyebrow">{detail.course_title || "Assignment"}</p>
               <h3>{detail.title || "Assignment"}</h3>
               <p>{detail.instructions}</p>
-              <p>Due: {displayValue(detail.due_date)} · Status: <span className={`status-pill is-${row.status}`}>{displayValue(row.status)}</span></p>
+              <p>Due: {displayValue(detail.due_date)}  |  Status: <span className={`status-pill is-${row.status}`}>{displayValue(row.status)}</span></p>
               {row.feedback ? <p><strong>Feedback:</strong> {row.feedback}</p> : null}
             </div>
             <div className="inline-form">
@@ -1442,7 +1519,7 @@ function ParentContent({ config }) {
                     onClick={() => setLearnerId(learner.id)}
                   >
                     <span className="child-name">{learner.name}</span>
-                    <span className="child-meta">{learner.relationship} · View progress</span>
+                    <span className="child-meta">{learner.relationship}  |  View progress</span>
                   </Link>
                 </p>
               ))}
@@ -1622,7 +1699,7 @@ export default function Portal({ role }) {
               </div>
             );
           }) : (
-            <p className="sidebar-search-empty" role="status">No sections match “{navQuery.trim()}”.</p>
+            <p className="sidebar-search-empty" role="status">No sections match "{navQuery.trim()}".</p>
           )}
         </nav>
       </aside>

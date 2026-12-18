@@ -425,7 +425,7 @@ h4,
 }
 
 .hero h1 {
-  color: var(--klb-dark-teal) !important;
+  color: #fff !important;
   font-size: clamp(2.8rem, 5.2vw, 5.1rem) !important;
   line-height: 1.02 !important;
   font-weight: 800 !important;
@@ -452,6 +452,22 @@ h4,
   font-size: 1.12rem !important;
   line-height: 1.68 !important;
   font-weight: 600 !important;
+}
+
+.hero-text,
+.hero-proof strong,
+.hero-proof small,
+.hero-copy .eyebrow,
+.hero-proof span {
+  color: #fff !important;
+}
+
+.hero-proof {
+  border-top-color: rgba(255,255,255,0.35) !important;
+}
+
+.hero-proof span {
+  border-right-color: rgba(255,255,255,0.28) !important;
 }
 
 .primary-nav .nav-link,

@@ -23,6 +23,7 @@ from learning.models import (
     Achievement,
     Activity,
     ActivityCompletion,
+    Announcement,
     Assessment,
     Assignment,
     AssignmentRubric,
@@ -40,6 +41,7 @@ from learning.models import (
     SiteSetting,
     Notification,
     ParentLink,
+    Promotion,
     PasswordRecoveryAttempt,
     PasswordResetToken,
     RecentItem,
@@ -60,7 +62,9 @@ from .serializers import (
     AcademicTermSerializer,
     ActivityCompletionSerializer,
     ActivitySerializer,
+    AnnouncementSerializer,
     AssessmentSerializer,
+    ContactMessageSerializer,
     AssignmentSerializer,
     AuditLogSerializer,
     CalendarEventSerializer,
@@ -75,6 +79,7 @@ from .serializers import (
     NotificationSerializer,
     ParentLinkSerializer,
     ProfileUpdateSerializer,
+    PromotionSerializer,
     RecentItemSerializer,
     ResourceSerializer,
     ResultSerializer,
@@ -260,6 +265,71 @@ def _serialize_session(session, current_id=None):
         "is_active": session.is_active,
         "current": current_id is not None and session.pk == current_id,
     }
+
+
+class AdminAnnouncementView(generics.ListCreateAPIView):
+    serializer_class = AnnouncementSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        require_roles(self.request.user, User.Role.ADMIN)
+        return Announcement.objects.all()
+
+    def perform_create(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        serializer.save()
+
+
+class AdminAnnouncementDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = AnnouncementSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Announcement.objects.all()
+
+    def get_object(self):
+        require_roles(self.request.user, User.Role.ADMIN)
+        return super().get_object()
+
+
+class AdminPromotionView(generics.ListCreateAPIView):
+    serializer_class = PromotionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        require_roles(self.request.user, User.Role.ADMIN)
+        return Promotion.objects.all()
+
+    def perform_create(self, serializer):
+        require_roles(self.request.user, User.Role.ADMIN)
+        serializer.save()
+
+
+class AdminPromotionDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = PromotionSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Promotion.objects.all()
+
+    def get_object(self):
+        require_roles(self.request.user, User.Role.ADMIN)
+        return super().get_object()
+
+
+class AdminContactMessageView(generics.ListAPIView):
+    serializer_class = ContactMessageSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        require_roles(self.request.user, User.Role.ADMIN)
+        return ContactMessage.objects.all()
+
+
+class AdminContactMessageDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = ContactMessageSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = ContactMessage.objects.all()
+
+    def get_object(self):
+        require_roles(self.request.user, User.Role.ADMIN)
+        return super().get_object()
 
 
 @api_view(["POST"])
@@ -545,6 +615,25 @@ def password_reset_confirm(request):
             "detail": "Your password has been changed. Sign in with your new password. All previous sessions have been signed out."
         }
     )
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def public_announcements(request):
+    now = timezone.now()
+    queryset = Announcement.objects.filter(is_active=True).filter(
+        Q(starts_at__isnull=True) | Q(starts_at__lte=now)
+    ).filter(
+        Q(ends_at__isnull=True) | Q(ends_at__gte=now)
+    )
+    return Response(AnnouncementSerializer(queryset, many=True).data)
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def public_promotions(request):
+    queryset = Promotion.objects.filter(is_active=True).order_by("order_number", "-created_at")
+    return Response(PromotionSerializer(queryset, many=True, context={"request": request}).data)
 
 
 @api_view(["GET"])

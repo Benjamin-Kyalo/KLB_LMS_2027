@@ -56,7 +56,7 @@ export function LearnerHome({ data }) {
           <ProgressBar value={next.progress} />
           <p className="muted">
             {next.completed_activities} of {next.total_activities} learning activities completed
-            {next.next_action?.title ? ` · Next: ${next.next_action.title}` : ""}
+            {next.next_action?.title ? `  |  Next: ${next.next_action.title}` : ""}
           </p>
         </section>
       ) : null}
@@ -67,7 +67,7 @@ export function LearnerHome({ data }) {
             {data.upcoming_work.map((item, index) => (
               <li key={`${item.title}-${index}`}>
                 <strong>{item.title}</strong>
-                <span>{item.kind} · {item.course}</span>
+                <span>{item.kind}  |  {item.course}</span>
                 <span className="muted">Due {item.due_date}</span>
               </li>
             ))}
@@ -148,7 +148,7 @@ export function CourseDetail({ courseId }) {
               <li id={`activity-${item.id}`} key={item.id} className={item.completed ? "is-complete" : ""}>
                 <div>
                   <strong>{item.title}</strong>
-                  <p className="muted">{item.activity_type_label} · {item.instructions || "No instructions provided."}</p>
+                  <p className="muted">{item.activity_type_label}  |  {item.instructions || "No instructions provided."}</p>
                 </div>
                 {item.completed ? (
                   <span className="status-pill active">Completed</span>
@@ -366,7 +366,7 @@ export function MarkingQueue({ rows = [], refresh }) {
             <div>
               <p className="eyebrow">{current.assignment_detail?.course_title || "Assignment"}</p>
               <h3>{current.assignment_detail?.title || "Submission"}</h3>
-              <p className="muted">{current.learner_name} · Submitted {current.submitted_at ? new Date(current.submitted_at).toLocaleString() : "not recorded"}</p>
+              <p className="muted">{current.learner_name}  |  Submitted {current.submitted_at ? new Date(current.submitted_at).toLocaleString() : "not recorded"}</p>
             </div>
           </div>
           {current.submission_text ? <div className="submission-text"><p className="eyebrow">Learner response</p><p>{current.submission_text}</p></div> : null}
@@ -420,7 +420,7 @@ export function ParentTimeline({ learnerId }) {
           {data.map((item, index) => (
             <li key={`${item.kind}-${item.id || index}`}>
               <strong>{item.title}</strong>
-              <span>{pretty(item.kind)} · {item.date ? new Date(item.date).toLocaleDateString() : "Date not recorded"}</span>
+              <span>{pretty(item.kind)}  |  {item.date ? new Date(item.date).toLocaleDateString() : "Date not recorded"}</span>
               {item.detail ? <p>{item.detail}</p> : null}
             </li>
           ))}
@@ -508,7 +508,7 @@ export function SchoolWorkflow() {
           <form className="account-form" onSubmit={assign}>
             <label>Teacher<select value={form.teacher} onChange={(e) => setForm((f) => ({ ...f, teacher: e.target.value }))} required>
               <option value="">Select teacher</option>
-              {teachers.map((item) => <option key={item.id} value={item.id}>{item.full_name} · {item.email}</option>)}
+              {teachers.map((item) => <option key={item.id} value={item.id}>{item.full_name}  |  {item.email}</option>)}
             </select></label>
             <label>Class<select value={form.course} onChange={(e) => setForm((f) => ({ ...f, course: e.target.value }))} required>
               <option value="">Select class</option>
@@ -522,7 +522,7 @@ export function SchoolWorkflow() {
           <form className="account-form" onSubmit={enrol}>
             <label>Learner<select value={enrolment.learner} onChange={(e) => setEnrolment((f) => ({ ...f, learner: e.target.value }))} required>
               <option value="">Select learner</option>
-              {learners.map((item) => <option key={item.id} value={item.id}>{item.full_name} · {item.email}</option>)}
+              {learners.map((item) => <option key={item.id} value={item.id}>{item.full_name}  |  {item.email}</option>)}
             </select></label>
             <label>Class<select value={enrolment.course} onChange={(e) => setEnrolment((f) => ({ ...f, course: e.target.value }))} required>
               <option value="">Select class</option>
@@ -609,8 +609,8 @@ export function CurriculumTree() {
             <button type="button" className="tree-node-head" aria-expanded={Boolean(isOpen)} onClick={() => setOpen((s) => ({ ...s, [subject.id]: !s[subject.id] }))}>
               <span aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
               <strong>{subject.name}</strong>
-              <span className="muted">{subject.code} · {subject.grade || "No grade"}</span>
-              <span className="muted">{subject.counts.courses} courses · {subject.counts.resources} resources</span>
+              <span className="muted">{subject.code}  |  {subject.grade || "No grade"}</span>
+              <span className="muted">{subject.counts.courses} courses  |  {subject.counts.resources} resources</span>
             </button>
             {isOpen ? (
               <div className="tree-node-body">
@@ -623,7 +623,7 @@ export function CurriculumTree() {
                     {subject.resources.map((item) => (
                       <li key={`r-${item.id}`}>
                         <span className="status-pill">{item.is_published ? "Published" : "Draft"}</span>
-                        {item.title} <span className="muted">· resource</span>
+                        {item.title} <span className="muted"> |  resource</span>
                         <button type="button" className="text-link danger-link" onClick={() => remove("/api/admin/digital-library/", item.id, item.title)}>Delete</button>
                       </li>
                     ))}
@@ -638,17 +638,17 @@ export function CurriculumTree() {
                     </div>
                     <ul className="tree-list">
                       {course.activities.map((item) => (
-                        <li key={`a-${item.id}`}>{item.title} <span className="muted">· activity</span>
+                        <li key={`a-${item.id}`}>{item.title} <span className="muted"> |  activity</span>
                           <button type="button" className="text-link danger-link" onClick={() => remove("/api/admin/learning-content/", item.id, item.title)}>Delete</button>
                         </li>
                       ))}
                       {course.assignments.map((item) => (
-                        <li key={`as-${item.id}`}>{item.title} <span className="muted">· assignment · due {item.due_date}</span>
+                        <li key={`as-${item.id}`}>{item.title} <span className="muted"> |  assignment  |  due {item.due_date}</span>
                           <button type="button" className="text-link danger-link" onClick={() => remove("/api/admin/assignments/", item.id, item.title)}>Delete</button>
                         </li>
                       ))}
                       {course.assessments.map((item) => (
-                        <li key={`ae-${item.id}`}>{item.title} <span className="muted">· assessment · due {item.due_date}</span>
+                        <li key={`ae-${item.id}`}>{item.title} <span className="muted"> |  assessment  |  due {item.due_date}</span>
                           <button type="button" className="text-link danger-link" onClick={() => remove("/api/admin/assessments/", item.id, item.title)}>Delete</button>
                         </li>
                       ))}
@@ -904,7 +904,7 @@ export function ServerDataTable({
         </div>
       ) : null}
       <div className="bulk-toolbar">
-        <span className="muted">{selected.length} selected · {count} record(s)</span>
+        <span className="muted">{selected.length} selected  |  {count} record(s)</span>
         {archivable ? (
           archived === "1" ? (
             <button type="button" className="button button-secondary" disabled={!selected.length} onClick={() => bulkAction("restore")}>Restore selected</button>
@@ -958,11 +958,11 @@ export function ServerDataTable({
                   {audit && expanded === row.id ? (
                     <tr className="audit-diff-row"><td colSpan={columns.length + 2}>
                       <div className="audit-diff">
-                        <div><strong>Actor</strong><p>{row.actor_name || "System"} {row.actor_email ? `· ${row.actor_email}` : ""}</p></div>
+                        <div><strong>Actor</strong><p>{row.actor_name || "System"} {row.actor_email ? ` |  ${row.actor_email}` : ""}</p></div>
                         <div><strong>Before</strong><pre>{JSON.stringify(row.before || {}, null, 2)}</pre></div>
                         <div><strong>After</strong><pre>{JSON.stringify(row.after || {}, null, 2)}</pre></div>
                         <div><strong>Details</strong><pre>{JSON.stringify(row.details || {}, null, 2)}</pre></div>
-                        <p className="muted">IP {row.ip_address || "not recorded"} · {row.created_at ? new Date(row.created_at).toLocaleString() : ""}</p>
+                        <p className="muted">IP {row.ip_address || "not recorded"}  |  {row.created_at ? new Date(row.created_at).toLocaleString() : ""}</p>
                       </div>
                     </td></tr>
                   ) : null}

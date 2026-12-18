@@ -127,7 +127,7 @@ export default function ResetPassword() {
 
         <p className="auth-meta">
           <Link className="text-link" to="/signin">Back to sign in</Link>
-          {" · "}
+          {"  |  "}
           <Link className="text-link" to="/password-recovery">Request a new link</Link>
         </p>
       </div>
