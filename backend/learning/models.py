@@ -500,3 +500,204 @@ class TeachingAssignment(models.Model):
 
     def __str__(self):
         return f"{self.teacher.full_name} - {self.course.title}"
+
+
+class CurriculumCompetency(models.Model):
+    subject = models.ForeignKey(Subject, on_delete=models.CASCADE, related_name="competencies")
+    code = models.CharField(max_length=50)
+    title = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    level = models.CharField(max_length=20, choices=Level.choices)
+    grade = models.CharField(max_length=60, blank=True)
+    strand = models.CharField(max_length=120, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["subject", "grade", "code"]
+        constraints = [
+            models.UniqueConstraint(fields=["subject", "code"], name="unique_subject_competency_code")
+        ]
+
+    def __str__(self):
+        return f"{self.code} - {self.title}"
+
+
+class CourseCompetency(models.Model):
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="competencies")
+    competency = models.ForeignKey(
+        CurriculumCompetency, on_delete=models.CASCADE, related_name="course_links"
+    )
+    is_required = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["course", "competency"], name="unique_course_competency")
+        ]
+
+
+class Rubric(models.Model):
+    title = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    teacher = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="rubrics"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["title", "id"]
+
+    def __str__(self):
+        return self.title
+
+
+class RubricCriterion(models.Model):
+    rubric = models.ForeignKey(Rubric, on_delete=models.CASCADE, related_name="criteria")
+    title = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    max_score = models.DecimalField(max_digits=5, decimal_places=2, default=4)
+    order_number = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order_number", "id"]
+
+    def __str__(self):
+        return self.title
+
+
+class AssignmentRubric(models.Model):
+    assignment = models.OneToOneField(
+        Assignment, on_delete=models.CASCADE, related_name="rubric_link"
+    )
+    rubric = models.ForeignKey(Rubric, on_delete=models.PROTECT, related_name="assignment_links")
+
+
+class RubricMark(models.Model):
+    submission = models.ForeignKey(
+        StudentAssignment, on_delete=models.CASCADE, related_name="rubric_marks"
+    )
+    criterion = models.ForeignKey(RubricCriterion, on_delete=models.CASCADE)
+    score = models.DecimalField(max_digits=5, decimal_places=2)
+    comment = models.TextField(blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["submission", "criterion"], name="unique_submission_rubric_criterion"
+            )
+        ]
+
+
+class AcademicTerm(models.Model):
+    institution = models.ForeignKey(
+        "users.Institution", on_delete=models.CASCADE, related_name="academic_terms"
+    )
+    name = models.CharField(max_length=120)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    is_current = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-start_date", "name"]
+
+    def __str__(self):
+        return f"{self.institution.name} - {self.name}"
+
+
+class CalendarEvent(models.Model):
+    class Audience(models.TextChoices):
+        ALL = "all", "Everyone"
+        LEARNERS = "learners", "Learners"
+        TEACHERS = "teachers", "Teachers"
+        PARENTS = "parents", "Parents or guardians"
+        STAFF = "staff", "School staff"
+
+    institution = models.ForeignKey(
+        "users.Institution", on_delete=models.CASCADE, related_name="calendar_events"
+    )
+    title = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    start_at = models.DateTimeField()
+    end_at = models.DateTimeField(null=True, blank=True)
+    audience = models.CharField(max_length=20, choices=Audience.choices, default=Audience.ALL)
+    course = models.ForeignKey(
+        Course, on_delete=models.SET_NULL, null=True, blank=True, related_name="calendar_events"
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="calendar_events_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["start_at", "title"]
+
+
+class Discussion(models.Model):
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="discussions")
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="discussions_created"
+    )
+    title = models.CharField(max_length=255)
+    body = models.TextField()
+    is_pinned = models.BooleanField(default=False)
+    is_locked = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-is_pinned", "-created_at"]
+
+
+class DiscussionPost(models.Model):
+    discussion = models.ForeignKey(Discussion, on_delete=models.CASCADE, related_name="posts")
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="discussion_posts"
+    )
+    body = models.TextField()
+    is_deleted = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+
+class Achievement(models.Model):
+    code = models.CharField(max_length=50, unique=True)
+    name = models.CharField(max_length=120)
+    description = models.TextField()
+    icon = models.CharField(max_length=30, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class LearnerAchievement(models.Model):
+    learner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="achievements"
+    )
+    achievement = models.ForeignKey(
+        Achievement, on_delete=models.CASCADE, related_name="learner_awards"
+    )
+    awarded_at = models.DateTimeField(auto_now_add=True)
+    awarded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="achievement_awards",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["learner", "achievement"], name="unique_learner_achievement"
+            )
+        ]

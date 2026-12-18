@@ -76,7 +76,10 @@ export function NotificationsBell({ refreshKey = 0 }) {
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <span aria-hidden="true">??</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+          <path d="M10 21h4" />
+        </svg>
         {unread ? <span className="notification-count">{unread}</span> : null}
       </button>
       {open ? (
@@ -205,7 +208,10 @@ export function GlobalSearch({ compact = false }) {
           setTimeout(() => document.getElementById("klb-global-search")?.focus(), 0);
         }}
       >
-        <span aria-hidden="true">?</span> {compact ? "" : "Search"}
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
         {compact ? null : <kbd>Ctrl K</kbd>}
       </button>
       {open ? (
@@ -215,7 +221,7 @@ export function GlobalSearch({ compact = false }) {
               id="klb-global-search"
               type="search"
               value={query}
-              placeholder="Search people, classes, resources, assignments?"
+              placeholder="Search people, classes, resources, or assignments"
               onChange={(e) => setQuery(e.target.value)}
               autoComplete="off"
             />
@@ -299,7 +305,7 @@ export function OnboardingBanner() {
       <ul className="onboarding-steps">
         {data.steps.map((step) => (
           <li key={step.key} className={step.done ? "is-done" : ""}>
-            <span aria-hidden="true">{step.done ? "?" : "?"}</span>
+            <span aria-hidden="true">{step.done ? "Done" : "Open"}</span>
             <div>
               <Link to={step.to}>{step.label}</Link>
               <p>{step.description}</p>
@@ -369,7 +375,7 @@ export function AccountProfile() {
         </dl>
         <p className="field-hint">Your role and institution are managed by an administrator and cannot be changed here.</p>
         {guard.dirty ? <InlineStatus tone="warning" message="You have unsaved changes." /> : null}
-        <button type="submit" className="button button-primary" disabled={saving}>{saving ? "Saving?" : "Save changes"}</button>
+        <button type="submit" className="button button-primary" disabled={saving}>{saving ? "Saving..." : "Save changes"}</button>
       </form>
       <AccountSecurity />
     </section>
@@ -442,7 +448,7 @@ function AccountSecurity() {
         {errors.new_password ? <p className="field-error">{errors.new_password.join(" ")}</p> : null}
         <label>Confirm new password<input type="password" value={form.confirm_password} onChange={(e) => setForm((f) => ({ ...f, confirm_password: e.target.value }))} autoComplete="new-password" /></label>
         {errors.confirm_password ? <p className="field-error">{errors.confirm_password.join(" ")}</p> : null}
-        <button type="submit" className="button button-secondary" disabled={busy}>{busy ? "Updating?" : "Change password"}</button>
+        <button type="submit" className="button button-secondary" disabled={busy}>{busy ? "Updating..." : "Change password"}</button>
       </form>
       <div className="session-list">
         <div className="section-heading"><h4>Recent sign-ins and active sessions</h4><button type="button" className="button button-secondary" onClick={signOutAll}>Sign out all devices</button></div>
@@ -450,7 +456,7 @@ function AccountSecurity() {
         {data && (
           data.sessions.length ? data.sessions.map((session) => (
             <div className="session-row" key={session.id}>
-              <div><strong>{session.device}{session.current ? " (this device)" : ""}</strong><p className="muted">{session.ip_address || "IP not recorded"} ? Last seen {new Date(session.last_seen_at).toLocaleString()}</p></div>
+              <div><strong>{session.device}{session.current ? " (this device)" : ""}</strong><p className="muted">{session.ip_address || "IP not recorded"} · Last seen {new Date(session.last_seen_at).toLocaleString()}</p></div>
               <span className={session.is_active ? "status-pill active" : "status-pill"}>{session.is_active ? "Active" : "Signed out"}</span>
               {session.is_active && !session.current ? <button type="button" className="text-link" onClick={() => revoke(session.id)}>Sign out</button> : null}
             </div>

@@ -7,6 +7,8 @@ import { EmptyState, ErrorPanel, LoadingBlock, useToast } from "../components/ui
 import { useDirtyGuard } from "../hooks/useUnsavedChanges";
 import { AccountProfile, GlobalSearch, NotificationsBell, OnboardingBanner } from "./PortalFeatures";
 import { AdminDashboardControls, CourseDetail, CurriculumTree, LearnerHome, MarkingQueue, ParentTimeline, SchoolWorkflow, ServerDataTable } from "./PortalWorkflows";
+import PortalCommandBar from "../components/experience/PortalCommandBar";
+import "./portal-enhancements.css";
 
 const pair = (value, fallback) =>
   Array.isArray(value) ? { title: value[0], text: value[1] } : { title: fallback, text: value || "" };
@@ -27,6 +29,10 @@ const ROLE_CONFIG = {
       ["assessments", "Assessments"],
       ["results", "Results"],
       ["progress", "My Progress"],
+      ["competencies", "Competencies"],
+      ["achievements", "Achievements"],
+      ["calendar", "Calendar"],
+      ["discussions", "Discussions"],
       ["profile", "My Profile"],
     ],
     endpoints: {
@@ -39,6 +45,10 @@ const ROLE_CONFIG = {
       assessments: "/api/learner/assessments/",
       results: "/api/learner/results/",
       progress: "/api/learner/progress/",
+      competencies: "/api/learner/competencies/",
+      achievements: "/api/learner/achievements/",
+      calendar: "/api/calendar/",
+      discussions: "/api/discussions/",
       profile: "/api/profile/",
     },
     copy: portalCopy.learner,
@@ -65,6 +75,9 @@ const ROLE_CONFIG = {
       ["marking", "Marking"],
       ["progress", "Learner Progress"],
       ["reports", "Reports"],
+      ["rubrics", "Rubrics"],
+      ["calendar", "Calendar"],
+      ["discussions", "Discussions"],
       ["profile", "My Profile"],
     ],
     endpoints: {
@@ -78,6 +91,9 @@ const ROLE_CONFIG = {
       marking: "/api/teacher/marking/",
       progress: "/api/teacher/progress/",
       reports: "/api/teacher/reports/",
+      rubrics: "/api/teacher/rubrics/",
+      calendar: "/api/calendar/",
+      discussions: "/api/discussions/",
       profile: "/api/profile/",
     },
     copy: portalCopy.teacher,
@@ -194,14 +210,17 @@ const NAV_GROUPS = {
   learner: {
     dashboard: "Overview",
     subjects: "Learning", courses: "Learning", resources: "Learning", library: "Learning",
+    competencies: "Learning",
     assignments: "Tasks and assessment", assessments: "Tasks and assessment", results: "Tasks and assessment",
-    progress: "Progress", profile: "Account",
+    progress: "Progress", achievements: "Progress", calendar: "Community",
+    discussions: "Community", profile: "Account",
   },
   teacher: {
     dashboard: "Overview",
     classes: "Teaching", subjects: "Teaching", lessons: "Teaching", resources: "Teaching",
-    assignments: "Teaching", assessments: "Teaching", marking: "Teaching",
-    progress: "Learners", reports: "Learners", profile: "Account",
+    assignments: "Teaching", assessments: "Teaching", marking: "Teaching", rubrics: "Teaching",
+    progress: "Learners", reports: "Learners", calendar: "Community",
+    discussions: "Community", profile: "Account",
   },
   school_admin: {
     dashboard: "Overview",
@@ -435,6 +454,8 @@ const ADMIN_RESOURCES = {
     ],
     list: ["created_at","actor_name","action","details"],
     allowEdit: false,
+    allowCreate: false,
+    allowDelete: false,
   },
 };
 
@@ -979,7 +1000,9 @@ function AdminManager({ resourceKey }) {
             <span className="sr-only">Search records</span>
             <input type="search" placeholder={`Search ${resource.label.toLowerCase()}s…`} value={query} onChange={(e) => setQuery(e.target.value)} />
           </label>
-          <button type="button" className="button button-primary" onClick={openCreate}>Add {resource.label.toLowerCase()}</button>
+          {resource.allowCreate === false ? null : (
+            <button type="button" className="button button-primary" onClick={openCreate}>Add {resource.label.toLowerCase()}</button>
+          )}
         </div>
       </div>
 
@@ -1057,7 +1080,7 @@ function AdminManager({ resourceKey }) {
             <p>{rows.length ? "Try a different search." : `Use “Add ${resource.label.toLowerCase()}” to create the first record.`}</p>
           </div>
         ) : (
-          <RecordList rows={filtered} resource={resource} onEdit={resource.allowEdit === false ? null : openEdit} onDelete={remove} />
+          <RecordList rows={filtered} resource={resource} onEdit={resource.allowEdit === false ? null : openEdit} onDelete={resource.allowDelete === false ? null : remove} />
         )}
       </section>
     </div>
@@ -1150,7 +1173,7 @@ function TeacherMarking({ rows, refresh }) {
   );
 }
 
-function SectionView({ config, section }) {
+function SectionView({ config, section, routeId, dashboardPeriod, setDashboardPeriod }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
@@ -1158,12 +1181,17 @@ function SectionView({ config, section }) {
   const staticEntry = STATIC_SCHOOL_SECTIONS[section];
 
   useEffect(() => {
-    if (!endpoint) return undefined;
+    if (!endpoint || section === "profile" || (section === "courses" && routeId) || section === "marking" || section === "teaching-assignments" || section === "learner-progress") {
+      setData(null);
+      setError("");
+      return undefined;
+    }
     let active = true;
     setData(null); setError("");
-    api.get(endpoint).then((result) => { if (active) setData(result); }).catch((e) => { if (active) setError(e.message); });
+    const params = section === "dashboard" && dashboardPeriod ? dashboardPeriod : undefined;
+    api.get(endpoint, params).then((result) => { if (active) setData(result); }).catch((e) => { if (active) setError(e.message); });
     return () => { active = false; };
-  }, [endpoint, refreshKey]);
+  }, [endpoint, refreshKey, section, routeId, dashboardPeriod?.start, dashboardPeriod?.end]);
 
   const title = titleForSection(config, section);
   const text = textForSection(config, section);
@@ -1177,6 +1205,7 @@ function SectionView({ config, section }) {
     const entry = pair(staticEntry, "");
     content = <section className="portal-panel"><p>{entry.text}</p><p className="notice">No records are displayed here. Manage this area through the approved KLB administration process.</p></section>;
   } else if (error) content = <p className="notice is-error" role="alert">{error}</p>;
+  else if (section === "profile") content = <AccountProfile />;
   else if (!data) content = <div className="portal-panel"><p className="muted">Loading…</p></div>;
   else if (section === "dashboard") {
     const charts = role === "admin"
@@ -1221,11 +1250,11 @@ function SectionView({ config, section }) {
   );
 }
 
-function AdminSectionView({ config, section }) {
+function AdminSectionView({ config, section, routeId, dashboardPeriod, setDashboardPeriod }) {
   const resource = ADMIN_RESOURCES[section];
-  if (section === "dashboard") return <SectionView config={config} section={section} />;
-  if (section === "profile") return <SectionView config={config} section={section} />;
-  if (!resource) return <SectionView config={config} section={section} />;
+  if (section === "dashboard") return <SectionView config={config} section={section} routeId={routeId} dashboardPeriod={dashboardPeriod} setDashboardPeriod={setDashboardPeriod} />;
+  if (section === "profile") return <AccountProfile />;
+  if (!resource) return <SectionView config={config} section={section} routeId={routeId} dashboardPeriod={dashboardPeriod} setDashboardPeriod={setDashboardPeriod} />;
   const title = titleForSection(config, section);
   const text = textForSection(config, section);
   return (
@@ -1322,8 +1351,14 @@ export default function Portal({ role }) {
   const { user, signOut } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [navQuery, setNavQuery] = useState("");
-  const section = useMemo(() => sectionFromLocation(location.pathname, config.base), [config.base, location.pathname]);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [dashboardPeriod, setDashboardPeriod] = useState({
+    start: searchParams.get("start") || "",
+    end: searchParams.get("end") || "",
+  });
+  const { section, id: routeId } = useMemo(() => parsePortalLocation(location.pathname, config.base), [config.base, location.pathname]);
   const workspaceLabel = {
     admin: "Administration",
     learner: "Learner portal",
@@ -1394,9 +1429,11 @@ export default function Portal({ role }) {
   const onSignOut = async () => { await signOut(); navigate("/signin", { replace: true }); };
   const isAdmin = role === "admin";
 
+  useEffect(() => { setMobileSidebarOpen(false); }, [location.pathname]);
+
   return (
-    <div className={`portal-shell ${isAdmin ? "portal-shell-admin" : ""}`}>
-      <aside className="portal-sidebar">
+    <div className={`portal-shell ${isAdmin ? "portal-shell-admin" : ""} ${mobileSidebarOpen ? "portal-shell-nav-open" : ""}`}>
+      <aside className="portal-sidebar" id="klb-portal-sidebar">
         <div className="portal-sidebar-brand">
           <p className="portal-brand-mark">KLB</p>
           <div>
@@ -1469,8 +1506,28 @@ export default function Portal({ role }) {
       </aside>
 
       <div className="portal-main">
-        <div className="portal-topbar">
-          <p className="portal-user">Signed in as <strong>{user?.full_name}</strong> · {user?.role_label}</p>
-          <div className="portal-topbar-actions">
-            <Link className="button button-secondary button-small" to="/">Public site</Link>
-            <button className="button button-primary button-small" type="button" onC
+                <div className="klb-topbar-stack">
+          <PortalCommandBar
+            role={role}
+            user={user}
+            onSignOut={onSignOut}
+            onToggleSidebar={() => setMobileSidebarOpen((open) => !open)}
+            searchSlot={<GlobalSearch />}
+            utilitySlot={<NotificationsBell />}
+          />
+        </div>
+        <OnboardingBanner />
+
+        {role === "parent"
+          ? <ParentContent config={config} />
+          : isAdmin
+            ? <AdminSectionView config={config} section={section} routeId={routeId} dashboardPeriod={dashboardPeriod} setDashboardPeriod={setDashboardPeriod} />
+            : <SectionView config={config} section={section} routeId={routeId} dashboardPeriod={dashboardPeriod} setDashboardPeriod={setDashboardPeriod} />}
+      </div>
+    </div>
+  );
+}
+
+export function defaultPortalPath(role) {
+  return ROLE_CONFIG[role]?.base || "/portal";
+}

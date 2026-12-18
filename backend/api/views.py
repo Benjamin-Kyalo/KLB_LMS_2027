@@ -19,14 +19,23 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from learning.models import (
+    AcademicTerm,
+    Achievement,
     Activity,
     ActivityCompletion,
     Assessment,
     Assignment,
+    AssignmentRubric,
     AuditLog,
+    CalendarEvent,
     Course,
+    CourseCompetency,
+    CurriculumCompetency,
+    Discussion,
+    DiscussionPost,
     Enrollment,
     FeedbackTemplate,
+    LearnerAchievement,
     Notification,
     ParentLink,
     PasswordRecoveryAttempt,
@@ -34,6 +43,9 @@ from learning.models import (
     RecentItem,
     Resource,
     Result,
+    Rubric,
+    RubricCriterion,
+    RubricMark,
     SavedFilter,
     StudentAssessment,
     StudentAssignment,
@@ -43,21 +55,29 @@ from learning.models import (
 from users.models import Institution, User, UserSession
 
 from .serializers import (
+    AcademicTermSerializer,
     ActivityCompletionSerializer,
     ActivitySerializer,
     AssessmentSerializer,
     AssignmentSerializer,
     AuditLogSerializer,
+    CalendarEventSerializer,
     CourseSerializer,
+    CurriculumCompetencySerializer,
+    DiscussionPostSerializer,
+    DiscussionSerializer,
     EnrollmentSerializer,
     FeedbackTemplateSerializer,
     InstitutionSerializer,
+    LearnerAchievementSerializer,
     NotificationSerializer,
     ParentLinkSerializer,
     ProfileUpdateSerializer,
     RecentItemSerializer,
     ResourceSerializer,
     ResultSerializer,
+    RubricMarkSerializer,
+    RubricSerializer,
     SavedFilterSerializer,
     StudentAssessmentSerializer,
     StudentAssignmentSerializer,
@@ -2362,6 +2382,113 @@ class SchoolLearnerProgressView(APIView):
                 "results": rows,
             }
         )
+
+
+class LearnerCompetencyView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        require_roles(request.user, User.Role.LEARNER)
+        course_ids = learner_courses(request.user).values_list("id", flat=True)
+        competencies = CurriculumCompetency.objects.filter(
+            course_links__course_id__in=course_ids,
+            is_active=True,
+        ).distinct()
+        return Response(CurriculumCompetencySerializer(competencies, many=True).data)
+
+
+class LearnerAchievementView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        require_roles(request.user, User.Role.LEARNER)
+        awards = LearnerAchievement.objects.filter(learner=request.user).select_related(
+            "achievement"
+        )
+        return Response(LearnerAchievementSerializer(awards, many=True).data)
+
+
+class CalendarEventView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        institution = request.user.institution
+        if institution is None:
+            return Response([])
+        role_audience = {
+            User.Role.LEARNER: CalendarEvent.Audience.LEARNERS,
+            User.Role.TEACHER: CalendarEvent.Audience.TEACHERS,
+            User.Role.PARENT: CalendarEvent.Audience.PARENTS,
+            User.Role.SCHOOL_ADMIN: CalendarEvent.Audience.STAFF,
+        }.get(request.user.role)
+        events = CalendarEvent.objects.filter(institution=institution).filter(
+            Q(audience=CalendarEvent.Audience.ALL) | Q(audience=role_audience)
+        ).select_related("course")
+        return Response(CalendarEventSerializer(events, many=True).data)
+
+
+class DiscussionView(generics.ListCreateAPIView):
+    serializer_class = DiscussionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        course_ids = []
+        if self.request.user.role == User.Role.LEARNER:
+            course_ids = learner_courses(self.request.user).values_list("id", flat=True)
+        elif self.request.user.role == User.Role.TEACHER:
+            course_ids = teacher_courses(self.request.user).values_list("id", flat=True)
+        course_id = self.request.query_params.get("course")
+        queryset = Discussion.objects.filter(course_id__in=course_ids).select_related(
+            "course", "author"
+        ).prefetch_related("posts", "posts__author")
+        if course_id and str(course_id).isdigit():
+            queryset = queryset.filter(course_id=int(course_id))
+        return queryset
+
+    def perform_create(self, serializer):
+        course = serializer.validated_data["course"]
+        allowed = (
+            course.id in learner_courses(self.request.user).values_list("id", flat=True)
+            if self.request.user.role == User.Role.LEARNER
+            else course.id in teacher_courses(self.request.user).values_list("id", flat=True)
+        )
+        if not allowed:
+            raise PermissionDenied(PERMISSION_MESSAGE)
+        serializer.save(author=self.request.user)
+
+
+class DiscussionPostView(generics.CreateAPIView):
+    serializer_class = DiscussionPostSerializer
+    permission_classes = [IsAuthenticated]
+
+    def perform_create(self, serializer):
+        discussion = Discussion.objects.select_related("course").get(
+            pk=serializer.validated_data["discussion"].pk
+        )
+        if discussion.is_locked:
+            raise PermissionDenied("This discussion is locked.")
+        course = discussion.course
+        allowed = (
+            course.id in learner_courses(self.request.user).values_list("id", flat=True)
+            if self.request.user.role == User.Role.LEARNER
+            else course.id in teacher_courses(self.request.user).values_list("id", flat=True)
+        )
+        if not allowed:
+            raise PermissionDenied(PERMISSION_MESSAGE)
+        serializer.save(author=self.request.user)
+
+
+class TeacherRubricView(generics.ListCreateAPIView):
+    serializer_class = RubricSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        require_roles(self.request.user, User.Role.TEACHER)
+        return Rubric.objects.filter(teacher=self.request.user).prefetch_related("criteria")
+
+    def perform_create(self, serializer):
+        require_roles(self.request.user, User.Role.TEACHER)
+        serializer.save(teacher=self.request.user)
 
 
 # Global search, saved filters and admin views live in dedicated modules.

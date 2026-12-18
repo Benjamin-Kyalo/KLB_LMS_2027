@@ -6,19 +6,31 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from learning.models import (
+    Achievement,
     Activity,
     ActivityCompletion,
+    AcademicTerm,
+    AssignmentRubric,
     Assessment,
     Assignment,
     AuditLog,
+    CalendarEvent,
     Course,
+    CourseCompetency,
+    CurriculumCompetency,
+    Discussion,
+    DiscussionPost,
     Enrollment,
     FeedbackTemplate,
+    LearnerAchievement,
     Notification,
     ParentLink,
     RecentItem,
     Resource,
     Result,
+    Rubric,
+    RubricCriterion,
+    RubricMark,
     SavedFilter,
     StudentAssessment,
     StudentAssignment,
@@ -631,3 +643,99 @@ class TeachingAssignmentSerializer(serializers.ModelSerializer):
         if query.exists():
             raise serializers.ValidationError("This teacher is already assigned to that class.")
         return attrs
+
+
+class CurriculumCompetencySerializer(serializers.ModelSerializer):
+    subject_name = serializers.CharField(source="subject.name", read_only=True)
+    level_label = serializers.CharField(source="get_level_display", read_only=True)
+
+    class Meta:
+        model = CurriculumCompetency
+        fields = (
+            "id", "subject", "subject_name", "code", "title", "description",
+            "level", "level_label", "grade", "strand", "is_active", "created_at",
+        )
+        read_only_fields = ("created_at",)
+
+
+class RubricCriterionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RubricCriterion
+        fields = ("id", "rubric", "title", "description", "max_score", "order_number")
+
+
+class RubricSerializer(serializers.ModelSerializer):
+    criteria = RubricCriterionSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Rubric
+        fields = ("id", "title", "description", "criteria", "created_at", "updated_at")
+        read_only_fields = ("created_at", "updated_at")
+
+
+class RubricMarkSerializer(serializers.ModelSerializer):
+    criterion_title = serializers.CharField(source="criterion.title", read_only=True)
+
+    class Meta:
+        model = RubricMark
+        fields = ("id", "submission", "criterion", "criterion_title", "score", "comment")
+
+
+class AcademicTermSerializer(serializers.ModelSerializer):
+    institution_name = serializers.CharField(source="institution.name", read_only=True)
+
+    class Meta:
+        model = AcademicTerm
+        fields = (
+            "id", "institution", "institution_name", "name", "start_date", "end_date", "is_current",
+        )
+
+
+class CalendarEventSerializer(serializers.ModelSerializer):
+    audience_label = serializers.CharField(source="get_audience_display", read_only=True)
+    course_title = serializers.CharField(source="course.title", read_only=True)
+
+    class Meta:
+        model = CalendarEvent
+        fields = (
+            "id", "institution", "title", "description", "start_at", "end_at",
+            "audience", "audience_label", "course", "course_title", "created_by", "created_at",
+        )
+        read_only_fields = ("created_by", "created_at")
+
+
+class DiscussionPostSerializer(serializers.ModelSerializer):
+    author_name = serializers.CharField(source="author.full_name", read_only=True)
+
+    class Meta:
+        model = DiscussionPost
+        fields = ("id", "discussion", "author", "author_name", "body", "is_deleted", "created_at")
+        read_only_fields = ("author", "is_deleted", "created_at")
+
+
+class DiscussionSerializer(serializers.ModelSerializer):
+    author_name = serializers.CharField(source="author.full_name", read_only=True)
+    course_title = serializers.CharField(source="course.title", read_only=True)
+    posts = DiscussionPostSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Discussion
+        fields = (
+            "id", "course", "course_title", "author", "author_name", "title", "body",
+            "is_pinned", "is_locked", "posts", "created_at",
+        )
+        read_only_fields = ("author", "created_at")
+
+
+class LearnerAchievementSerializer(serializers.ModelSerializer):
+    achievement_name = serializers.CharField(source="achievement.name", read_only=True)
+    achievement_description = serializers.CharField(source="achievement.description", read_only=True)
+    achievement_icon = serializers.CharField(source="achievement.icon", read_only=True)
+
+    class Meta:
+        model = LearnerAchievement
+        fields = (
+            "id", "learner", "achievement", "achievement_name", "achievement_description",
+            "achievement_icon", "awarded_at", "awarded_by",
+        )
+        read_only_fields = ("learner", "awarded_at", "awarded_by")

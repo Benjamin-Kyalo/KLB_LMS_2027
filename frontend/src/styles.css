@@ -317,6 +317,10 @@ img {
   flex-shrink: 0;
 }
 
+.nav-mobile-action {
+  display: none;
+}
+
 .menu-toggle {
   display: none;
   margin-left: auto;
@@ -1098,7 +1102,9 @@ legend {
 
 @media (max-width: 1080px) {
   .menu-toggle {
-    display: block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .primary-nav {
@@ -1108,10 +1114,13 @@ legend {
     right: 0;
     top: 100%;
     margin: 0;
-    padding: 0.75rem 1.25rem 1rem;
+    padding: 0.85rem 1.25rem 1rem;
     background: #fff;
+    border-top: 1px solid var(--line);
     border-bottom: 1px solid var(--line);
     box-shadow: var(--shadow);
+    max-height: calc(100vh - var(--header-height));
+    overflow-y: auto;
   }
 
   .primary-nav.is-open {
@@ -1122,10 +1131,32 @@ legend {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
     gap: 0.25rem;
+    align-items: stretch;
+  }
+
+  .primary-nav .nav-link {
+    padding: 0.7rem 0.55rem;
+  }
+
+  .nav-mobile-action {
+    display: flex;
+    align-items: center;
+  }
+
+  .nav-mobile-signin {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .nav-mobile-signout {
+    display: inline-flex;
+    align-items: center;
+    min-height: 42px;
+    padding: 0.7rem 0.55rem;
   }
 
   .header-signin {
-    margin-left: 0.5rem;
+    display: none;
   }
 }
 

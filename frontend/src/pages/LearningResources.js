@@ -40,7 +40,7 @@ export default function LearningResources() {
 
   useEffect(() => {
     setDraft(applied);
-  }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [params]);
 
   useEffect(() => {
     let active = true;
@@ -184,7 +184,7 @@ export default function LearningResources() {
                     <p className="eyebrow">{item.resource_type_label || "Resource"}</p>
                     <h3>{item.title}</h3>
                     <p>{item.description}</p>
-                    <p className="muted">{levelLabel(item.level)} ? {item.subject_name || "Subject not stated"}</p>
+                    <p className="muted">{levelLabel(item.level)} · {item.subject_name || "Subject not stated"}</p>
                   </div>
                   <button
                     className="button button-secondary"

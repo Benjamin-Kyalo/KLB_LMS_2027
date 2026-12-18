@@ -12,7 +12,14 @@ from rest_framework.test import APIClient
 from learning.models import (
     Activity,
     ActivityCompletion,
+    Achievement,
+    CalendarEvent,
+    Course,
+    CourseCompetency,
+    CurriculumCompetency,
+    Discussion,
     FeedbackTemplate,
+    LearnerAchievement,
     Notification,
     ParentLink,
     SavedFilter,
@@ -464,3 +471,60 @@ class FeatureTests(TestCase):
         self.assertEqual(progress.status_code, 200)
         self.assertEqual(len(progress.data["results"]), 1)
         self.assertEqual(self.client.get("/api/school/teaching-assignments/").data[0]["teacher_name"], "Teacher One")
+
+    def test_curriculum_calendar_discussions_and_achievements(self):
+        from learning.models import Enrollment
+
+        course = Course.objects.create(
+            title="Competency Course",
+            subject=self.subject,
+            institution=self.institution,
+            level="junior_school",
+            is_published=True,
+        )
+        Enrollment.objects.create(learner=self.learner, course=course, status=Enrollment.Status.ACTIVE)
+        competency = CurriculumCompetency.objects.create(
+            subject=self.subject,
+            code="ENG-G7-C1",
+            title="Communicate effectively",
+            level="junior_school",
+            grade="Grade 7",
+        )
+        CourseCompetency.objects.create(course=course, competency=competency)
+
+        achievement = Achievement.objects.create(
+            code="first_activity",
+            name="First step",
+            description="Completed the first learning activity.",
+        )
+        LearnerAchievement.objects.create(learner=self.learner, achievement=achievement)
+        CalendarEvent.objects.create(
+            institution=self.institution,
+            title="English class",
+            start_at=timezone.now() + timedelta(days=1),
+            audience=CalendarEvent.Audience.LEARNERS,
+        )
+
+        self.authenticate()
+        competencies = self.client.get("/api/learner/competencies/")
+        achievements = self.client.get("/api/learner/achievements/")
+        calendar = self.client.get("/api/calendar/")
+        discussion = self.client.post(
+            "/api/discussions/",
+            {"course": course.pk, "title": "Reading question", "body": "What is the main idea?"},
+            format="json",
+        )
+        self.assertEqual(competencies.status_code, 200)
+        self.assertEqual(competencies.data[0]["code"], "ENG-G7-C1")
+        self.assertEqual(achievements.status_code, 200)
+        self.assertEqual(achievements.data[0]["achievement_name"], "First step")
+        self.assertEqual(calendar.status_code, 200)
+        self.assertEqual(calendar.data[0]["title"], "English class")
+        self.assertEqual(discussion.status_code, 201)
+
+        post = self.client.post(
+            "/api/discussions/posts/",
+            {"discussion": discussion.data["id"], "body": "It is about teamwork."},
+            format="json",
+        )
+        self.assertEqual(post.status_code, 201)

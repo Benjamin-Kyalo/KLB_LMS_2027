@@ -48,6 +48,11 @@ urlpatterns = [
     path("learner/results/", views.LearnerResultsView.as_view(), name="learner-results"),
     path("learner/progress/", views.LearnerProgressView.as_view(), name="learner-progress"),
     path("learner/activities/<int:pk>/complete/", views.ActivityCompleteView.as_view(), name="activity-complete"),
+    path("learner/competencies/", views.LearnerCompetencyView.as_view(), name="learner-competencies"),
+    path("learner/achievements/", views.LearnerAchievementView.as_view(), name="learner-achievements"),
+    path("calendar/", views.CalendarEventView.as_view(), name="calendar-events"),
+    path("discussions/", views.DiscussionView.as_view(), name="discussions"),
+    path("discussions/posts/", views.DiscussionPostView.as_view(), name="discussion-posts"),
 
     # Teacher portal
     path("teacher/dashboard/", views.TeacherDashboardView.as_view(), name="teacher-dashboard"),
@@ -62,6 +67,7 @@ urlpatterns = [
     path("teacher/marking/<int:pk>/", views.TeacherMarkingView.as_view(), name="teacher-marking-detail"),
     path("teacher/feedback-templates/", views.FeedbackTemplateListCreateView.as_view(), name="teacher-feedback-templates"),
     path("teacher/feedback-templates/<int:pk>/", views.FeedbackTemplateDetailView.as_view(), name="teacher-feedback-template-detail"),
+    path("teacher/rubrics/", views.TeacherRubricView.as_view(), name="teacher-rubrics"),
     path("teacher/progress/", views.TeacherProgressView.as_view(), name="teacher-progress"),
     path("teacher/reports/", views.TeacherReportsView.as_view(), name="teacher-reports"),
 

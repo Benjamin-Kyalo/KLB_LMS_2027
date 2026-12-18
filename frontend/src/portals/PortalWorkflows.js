@@ -240,7 +240,7 @@ export function MarkingQueue({ rows = [], refresh }) {
       grade: current?.grade_draft ?? current?.grade ?? "",
       feedback: current?.feedback_draft ?? current?.feedback ?? "",
     });
-  }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [current?.id]);
 
   const save = async (draft) => {
     if (!current) return;
@@ -724,7 +724,7 @@ export function ServerDataTable({
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [endpoint, queryString]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [endpoint, queryString]);
 
   useEffect(() => {
     load();
