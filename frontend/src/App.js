@@ -22,6 +22,7 @@ import PasswordRecovery from "./pages/auth/PasswordRecovery";
 import ResetPassword from "./pages/auth/ResetPassword";
 import SignIn from "./pages/auth/SignIn";
 import Portal, { defaultPortalPath } from "./portals/Portal";
+import { useSiteSettings } from "./context/SiteSettingsContext";
 
 function PortalRedirect() {
   const { user, loading } = useAuth();
@@ -31,12 +32,21 @@ function PortalRedirect() {
 
 function App() {
   const location = useLocation();
+  const { settings } = useSiteSettings();
   const isPortal = location.pathname.startsWith("/portal");
 
   return (
     <>
       <SkipLink />
       {!isPortal ? <Header /> : null}
+      {!isPortal && settings.marquee_enabled && settings.marquee_text ? (
+        <div className="klb-marquee" role="region" aria-label="Announcements">
+          <div className="klb-marquee-track">
+            <span>{settings.marquee_text}</span>
+            <span aria-hidden="true">{settings.marquee_text}</span>
+          </div>
+        </div>
+      ) : null}
       <main id="main-content">
         <Routes>
           <Route path="/" element={<HomePage />} />

@@ -36,6 +36,7 @@ from learning.models import (
     Enrollment,
     FeedbackTemplate,
     LearnerAchievement,
+    SiteSetting,
     Notification,
     ParentLink,
     PasswordRecoveryAttempt,
@@ -78,6 +79,7 @@ from .serializers import (
     ResultSerializer,
     RubricMarkSerializer,
     RubricSerializer,
+    SiteSettingSerializer,
     SavedFilterSerializer,
     StudentAssessmentSerializer,
     StudentAssignmentSerializer,
@@ -542,6 +544,39 @@ def password_reset_confirm(request):
             "detail": "Your password has been changed. Sign in with your new password. All previous sessions have been signed out."
         }
     )
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def public_site_settings(request):
+    setting = SiteSetting.current()
+    return Response(SiteSettingSerializer(setting, context={"request": request}).data)
+
+
+class AdminSiteSettingView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        require_roles(request.user, User.Role.ADMIN)
+        return Response(SiteSettingSerializer(SiteSetting.current(), context={"request": request}).data)
+
+    def patch(self, request):
+        require_roles(request.user, User.Role.ADMIN)
+        setting = SiteSetting.current()
+        serializer = SiteSettingSerializer(
+            setting, data=request.data, partial=True, context={"request": request}
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        log_event(
+            request,
+            request.user,
+            "Updated site branding",
+            "site_setting",
+            setting.pk,
+            after=serializer.data,
+        )
+        return Response(serializer.data)
 
 
 class ProfileView(APIView):

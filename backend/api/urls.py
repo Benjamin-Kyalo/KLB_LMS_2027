@@ -34,6 +34,7 @@ urlpatterns = [
     path("public/resources/", views.PublicResourcesView.as_view(), name="public-resources"),
     path("public/resources/<int:pk>/", views.PublicResourceDetailView.as_view(), name="public-resource-detail"),
     path("public/subjects/", views.PublicSubjectsView.as_view(), name="public-subjects"),
+    path("site-settings/", views.public_site_settings, name="public-site-settings"),
 
     # Learner portal
     path("learner/dashboard/", views.LearnerDashboardView.as_view(), name="learner-dashboard"),
@@ -90,6 +91,7 @@ urlpatterns = [
     # KLB administration portal
     path("admin/dashboard/", views.AdminDashboardView.as_view(), name="admin-dashboard"),
     path("admin/dashboard/export/", views.AdminDashboardExportView.as_view(), name="admin-dashboard-export"),
+    path("admin/site-settings/", views.AdminSiteSettingView.as_view(), name="admin-site-settings"),
     path("admin/curriculum-tree/", views.AdminCurriculumTreeView.as_view(), name="admin-curriculum-tree"),
     path("admin/bulk/<str:entity>/", views.AdminBulkActionView.as_view(), name="admin-bulk-action"),
 

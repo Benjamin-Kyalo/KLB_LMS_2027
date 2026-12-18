@@ -24,6 +24,7 @@ from learning.models import (
     FeedbackTemplate,
     LearnerAchievement,
     Notification,
+    SiteSetting,
     ParentLink,
     RecentItem,
     Resource,
@@ -739,3 +740,36 @@ class LearnerAchievementSerializer(serializers.ModelSerializer):
             "achievement_icon", "awarded_at", "awarded_by",
         )
         read_only_fields = ("learner", "awarded_at", "awarded_by")
+
+
+class SiteSettingSerializer(serializers.ModelSerializer):
+    logo_url = serializers.SerializerMethodField()
+    favicon_url = serializers.SerializerMethodField()
+    hero_image_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SiteSetting
+        fields = (
+            "id", "brand_name", "organization_name", "account_action_label",
+            "home_heading", "home_supporting", "home_primary_cta", "home_secondary_cta",
+            "footer_intro", "footer_institutional", "support_email", "support_phone",
+            "marquee_text", "marquee_enabled", "logo", "favicon", "hero_image",
+            "logo_url", "favicon_url", "hero_image_url", "updated_at",
+        )
+        read_only_fields = ("id", "updated_at")
+
+    def get_logo_url(self, obj):
+        return self._file_url(obj.logo)
+
+    def get_favicon_url(self, obj):
+        return self._file_url(obj.favicon)
+
+    def get_hero_image_url(self, obj):
+        return self._file_url(obj.hero_image)
+
+    def _file_url(self, value):
+        if not value:
+            return ""
+        request = self.context.get("request")
+        url = value.url
+        return request.build_absolute_uri(url) if request else url

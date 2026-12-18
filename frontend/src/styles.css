@@ -78,6 +78,183 @@ img {
   height: auto;
 }
 
+/* Institutional design system */
+:root {
+  --primary-navy: #15375a;
+  --primary-blue: #2379a9;
+  --primary-gold: #c7a34a;
+  --surface-soft: #f5f8fa;
+  --text-strong: #102d44;
+  --text-muted: #607681;
+  --border-soft: #dfe7eb;
+  --shadow-soft: 0 14px 34px rgba(21, 55, 90, 0.08);
+}
+
+.site-header {
+  border-bottom: 1px solid rgba(223, 231, 235, 0.92);
+  backdrop-filter: blur(14px);
+}
+
+.header-inner {
+  min-height: 82px;
+}
+
+.brand {
+  gap: 0.9rem;
+}
+
+.brand img {
+  width: 138px;
+  max-height: 54px;
+  object-fit: contain;
+}
+
+.brand-name {
+  font-size: 1.08rem;
+  letter-spacing: -0.01em;
+}
+
+.primary-nav .nav-link {
+  min-height: 42px;
+  border-radius: 7px;
+  font-size: 0.88rem;
+}
+
+.hero {
+  position: relative;
+  overflow: hidden;
+  background:
+    linear-gradient(135deg, rgba(21, 55, 90, 0.035), rgba(35, 121, 169, 0.055)),
+    var(--surface-soft);
+}
+
+.hero::before {
+  content: "";
+  position: absolute;
+  width: 320px;
+  height: 320px;
+  right: -180px;
+  top: -220px;
+  border: 1px solid rgba(35, 121, 169, 0.16);
+  border-radius: 50%;
+  box-shadow: 0 0 0 48px rgba(35, 121, 169, 0.025), 0 0 0 96px rgba(35, 121, 169, 0.018);
+}
+
+.hero-grid {
+  min-height: 430px;
+  position: relative;
+  z-index: 1;
+}
+
+.hero h1 {
+  max-width: 760px;
+  color: var(--primary-navy);
+  font-size: clamp(2.35rem, 5vw, 4.2rem);
+  line-height: 1.04;
+}
+
+.hero-text {
+  max-width: 660px;
+  color: var(--text-muted);
+  font-size: clamp(1rem, 1.5vw, 1.16rem);
+  line-height: 1.75;
+}
+
+.hero-figure {
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  box-shadow: var(--shadow-soft);
+}
+
+.hero-figure img {
+  width: 100%;
+  max-height: 430px;
+  object-fit: cover;
+}
+
+.section {
+  padding-block: clamp(3.5rem, 7vw, 6.5rem);
+}
+
+.section-tint {
+  background: var(--surface-soft);
+}
+
+.feature-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 112px;
+  padding: 1.35rem 1.25rem;
+  border: 1px solid transparent;
+  border-radius: 10px;
+}
+
+.feature-row:hover {
+  border-color: var(--border-soft);
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(21, 55, 90, 0.06);
+  transform: translateY(-2px);
+}
+
+.feature-row,
+.audience-item,
+.type-list article,
+.benefit-list article {
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.audience-item,
+.type-list article,
+.benefit-list article,
+.aside-card {
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(21, 55, 90, 0.055);
+}
+
+.audience-item:hover,
+.type-list article:hover,
+.benefit-list article:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-soft);
+}
+
+.steps li {
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.faq-list details {
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: none;
+}
+
+.faq-list summary {
+  min-height: 58px;
+  font-weight: 750;
+}
+
+.faq-list details[open] {
+  box-shadow: 0 10px 24px rgba(21, 55, 90, 0.05);
+}
+
+.klb-marquee {
+  position: relative;
+  z-index: 20;
+  border-bottom: 1px solid #cedde4;
+  background: linear-gradient(90deg, #edf5f8, #f8fbfc, #edf5f8);
+  color: var(--primary-navy);
+}
+
+.klb-marquee-track span {
+  letter-spacing: 0.025em;
+}
+
+.site-footer {
+  background: var(--primary-navy);
+}
+
 :focus-visible {
   outline: 3px solid var(--blue);
   outline-offset: 3px;
@@ -1315,6 +1492,31 @@ body { background: var(--mz-bg); }
 }
 .sidebar-search-clear:hover { background: #dfe7fb; color: #25396f; }
 .portal-sidebar p.sidebar-search-empty { color: #4a5f85; font-size: 0.84rem; padding: 0.5rem 0.75rem; margin: 0; }
+
+.klb-marquee {
+  overflow: hidden;
+  border-bottom: 1px solid #d7e2ea;
+  background: #edf5f8;
+  color: #17364a;
+  white-space: nowrap;
+}
+.klb-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: klb-marquee-scroll 24s linear infinite;
+}
+.klb-marquee-track span {
+  min-width: max-content;
+  padding: 0.55rem 3rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+@keyframes klb-marquee-scroll {
+  to { transform: translateX(-50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .klb-marquee-track { animation: none; }
+}
 
 .portal-main { padding: 1.5rem 1.75rem 2rem; }
 .portal-topbar {

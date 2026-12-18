@@ -3,31 +3,32 @@ import { Link } from "react-router-dom";
 import ContentFigure from "../components/common/ContentFigure";
 import ScrollReveal from "../components/common/ScrollReveal";
 import { home } from "../data/copy";
+import { useSiteSettings } from "../context/SiteSettingsContext";
 
 export default function HomePage() {
+  const { settings } = useSiteSettings();
   return (
     <>
       <section className="hero">
         <div className="container hero-grid">
           <div>
             <p className="eyebrow">{home.eyebrow}</p>
-            <h1>{home.heading}</h1>
-            <p className="hero-text">{home.supporting}</p>
+            <h1>{settings.home_heading || home.heading}</h1>
+            <p className="hero-text">{settings.home_supporting || home.supporting}</p>
             <div className="button-row">
               <Link className="button button-primary" to="/signin">
-                {home.primaryCta}
+                {settings.home_primary_cta || home.primaryCta}
               </Link>
               <Link className="button button-secondary" to="/learning-resources">
-                {home.secondaryCta}
+                {settings.home_secondary_cta || home.secondaryCta}
               </Link>
             </div>
           </div>
-          {/* Interim official KLB image until KLB supplies the approved tablet hero photograph. */}
           <ContentFigure
             className="hero-figure"
-            src="/assets/images/menengai-high-school.jpg"
-            alt="Learners at Menengai High School"
-            caption="Learners at Menengai High School."
+            src={settings.hero_image_url || "/assets/images/menengai-high-school.jpg"}
+            alt={settings.hero_image_url ? `${settings.organization_name} learning community` : "Learners at Menengai High School"}
+            caption={settings.hero_image_url ? "" : "Learners at Menengai High School."}
             width={1024}
             height={683}
             loading="eager"

@@ -23,6 +23,7 @@ from learning.models import (
     Notification,
     ParentLink,
     SavedFilter,
+    SiteSetting,
     StudentAssessment,
     StudentAssignment,
     Subject,
@@ -528,3 +529,28 @@ class FeatureTests(TestCase):
             format="json",
         )
         self.assertEqual(post.status_code, 201)
+
+    def test_public_and_admin_site_settings(self):
+        public_before = self.client.get("/api/site-settings/")
+        self.assertEqual(public_before.status_code, 200)
+        self.assertEqual(public_before.data["brand_name"], "KLB Learn")
+
+        self.authenticate(
+            email="admin@example.com",
+            password="AdminPass123",
+        )
+        updated = self.client.patch(
+            "/api/admin/site-settings/",
+            {
+                "brand_name": "KLB Learning",
+                "organization_name": "Kenya Literature Bureau PLC",
+                "home_heading": "Learn, practise and progress",
+                "marquee_enabled": True,
+                "marquee_text": "New learning resources are now available.",
+            },
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200)
+        setting = SiteSetting.current()
+        self.assertEqual(setting.brand_name, "KLB Learning")
+        self.assertTrue(setting.marquee_enabled)

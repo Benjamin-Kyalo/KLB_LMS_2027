@@ -5,9 +5,10 @@ import { useAuth } from "../context/AuthContext";
 import { portalCopy } from "../data/copy";
 import { EmptyState, ErrorPanel, LoadingBlock, useToast } from "../components/ui/Feedback";
 import { useDirtyGuard } from "../hooks/useUnsavedChanges";
-import { AccountProfile, GlobalSearch, NotificationsBell, OnboardingBanner } from "./PortalFeatures";
+import { AccountProfile, NotificationsBell, OnboardingBanner } from "./PortalFeatures";
 import { AdminDashboardControls, CourseDetail, CurriculumTree, LearnerHome, MarkingQueue, ParentTimeline, SchoolWorkflow, ServerDataTable } from "./PortalWorkflows";
 import PortalCommandBar from "../components/experience/PortalCommandBar";
+import { useSiteSettings } from "../context/SiteSettingsContext";
 import "./portal-enhancements.css";
 
 const pair = (value, fallback) =>
@@ -156,6 +157,7 @@ const ROLE_CONFIG = {
       ["results", "Results"],
       ["parent-links", "Parent Links"],
       ["logs", "Activity Logs"],
+      ["appearance", "Brand & Public Content"],
       ["profile", "My Profile"],
     ],
     endpoints: {
@@ -172,6 +174,7 @@ const ROLE_CONFIG = {
       results: "/api/admin/results/",
       "parent-links": "/api/admin/parent-links/",
       logs: "/api/admin/activity-logs/",
+      appearance: "/api/admin/site-settings/",
       profile: "/api/profile/",
     },
     copy: portalCopy.admin,
@@ -238,7 +241,7 @@ const NAV_GROUPS = {
     assessments: "Curriculum and content", results: "Curriculum and content",
     library: "Resources",
     "activity-completions": "Learner records", submissions: "Learner records", "assessment-attempts": "Learner records",
-    logs: "System", profile: "System",
+    logs: "System", appearance: "Content and branding", profile: "System",
   },
   parent: {
     dashboard: "Overview",
@@ -1250,10 +1253,123 @@ function SectionView({ config, section, routeId, dashboardPeriod, setDashboardPe
   );
 }
 
+function BrandContentManager() {
+  const { settings, setSettings } = useSiteSettings();
+  const toast = useToast();
+  const [form, setForm] = useState({
+    brand_name: settings.brand_name || "",
+    organization_name: settings.organization_name || "",
+    account_action_label: settings.account_action_label || "Sign In",
+    home_heading: settings.home_heading || "",
+    home_supporting: settings.home_supporting || "",
+    home_primary_cta: settings.home_primary_cta || "Sign In",
+    home_secondary_cta: settings.home_secondary_cta || "Explore Learning Resources",
+    footer_intro: settings.footer_intro || "",
+    footer_institutional: settings.footer_institutional || "",
+    support_email: settings.support_email || "",
+    support_phone: settings.support_phone || "",
+    marquee_text: settings.marquee_text || "",
+    marquee_enabled: Boolean(settings.marquee_enabled),
+  });
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setForm((current) => ({
+      ...current,
+      brand_name: settings.brand_name || "",
+      organization_name: settings.organization_name || "",
+      account_action_label: settings.account_action_label || "Sign In",
+      home_heading: settings.home_heading || "",
+      home_supporting: settings.home_supporting || "",
+      home_primary_cta: settings.home_primary_cta || "Sign In",
+      home_secondary_cta: settings.home_secondary_cta || "Explore Learning Resources",
+      footer_intro: settings.footer_intro || "",
+      footer_institutional: settings.footer_institutional || "",
+      support_email: settings.support_email || "",
+      support_phone: settings.support_phone || "",
+      marquee_text: settings.marquee_text || "",
+      marquee_enabled: Boolean(settings.marquee_enabled),
+    }));
+  }, [settings]);
+
+  const change = (event) => {
+    const { name, value, type, checked } = event.target;
+    setForm((current) => ({ ...current, [name]: type === "checkbox" ? checked : value }));
+  };
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const payload = new FormData();
+      Object.entries(form).forEach(([key, value]) => payload.append(key, typeof value === "boolean" ? String(value) : value));
+      ["logo", "favicon", "hero_image"].forEach((name) => {
+        const input = document.getElementById(`site-setting-${name}`);
+        if (input?.files?.[0]) payload.append(name, input.files[0]);
+      });
+      const data = await api.patch("/api/admin/site-settings/", payload);
+      setSettings((current) => ({ ...current, ...data }));
+      toast.success("Brand and public content updated.");
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="site-settings-layout">
+      <form className="admin-form portal-panel" onSubmit={submit}>
+        <div className="panel-head">
+          <div>
+            <p className="eyebrow">Public website</p>
+            <h3>Brand and public content</h3>
+          </div>
+        </div>
+        <div className="admin-form-grid">
+          <label className="admin-field"><span>Platform name</span><input name="brand_name" value={form.brand_name} onChange={change} required /></label>
+          <label className="admin-field"><span>Organisation name</span><input name="organization_name" value={form.organization_name} onChange={change} required /></label>
+          <label className="admin-field"><span>Sign-in button text</span><input name="account_action_label" value={form.account_action_label} onChange={change} /></label>
+          <label className="admin-field admin-field-full"><span>Homepage heading</span><input name="home_heading" value={form.home_heading} onChange={change} /></label>
+          <label className="admin-field admin-field-full"><span>Homepage introduction</span><textarea name="home_supporting" value={form.home_supporting} onChange={change} rows={3} /></label>
+          <label className="admin-field"><span>Primary button text</span><input name="home_primary_cta" value={form.home_primary_cta} onChange={change} /></label>
+          <label className="admin-field"><span>Secondary button text</span><input name="home_secondary_cta" value={form.home_secondary_cta} onChange={change} /></label>
+          <label className="admin-field"><span>Support email</span><input name="support_email" type="email" value={form.support_email} onChange={change} /></label>
+          <label className="admin-field"><span>Support phone</span><input name="support_phone" value={form.support_phone} onChange={change} /></label>
+          <label className="admin-field admin-field-full"><span>Footer introduction</span><textarea name="footer_intro" value={form.footer_intro} onChange={change} rows={3} /></label>
+          <label className="admin-field admin-field-full"><span>Footer institutional text</span><textarea name="footer_institutional" value={form.footer_institutional} onChange={change} rows={3} /></label>
+          <label className="admin-field admin-field-full"><span>Announcement marquee text</span><textarea name="marquee_text" value={form.marquee_text} onChange={change} rows={2} /></label>
+          <label className="checkbox-row admin-field admin-field-full"><input name="marquee_enabled" type="checkbox" checked={form.marquee_enabled} onChange={change} /><span>Show announcement marquee on public pages</span></label>
+        </div>
+        <div className="admin-form-grid admin-media-grid">
+          <label className="admin-field"><span>Full logo</span><input id="site-setting-logo" type="file" accept="image/*,.svg" /><small className="muted">Header and footer logo</small></label>
+          <label className="admin-field"><span>Favicon</span><input id="site-setting-favicon" type="file" accept="image/*,.svg" /></label>
+          <label className="admin-field"><span>Public hero image</span><input id="site-setting-hero_image" type="file" accept="image/*" /></label>
+        </div>
+        <div className="current-brand-assets">
+          {settings.logo_url ? <img src={settings.logo_url} alt="Current logo" /> : null}
+          {settings.hero_image_url ? <img src={settings.hero_image_url} alt="Current public hero" /> : null}
+        </div>
+        <div className="portal-actions"><button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving..." : "Save brand and content"}</button></div>
+      </form>
+    </div>
+  );
+}
+
 function AdminSectionView({ config, section, routeId, dashboardPeriod, setDashboardPeriod }) {
   const resource = ADMIN_RESOURCES[section];
   if (section === "dashboard") return <SectionView config={config} section={section} routeId={routeId} dashboardPeriod={dashboardPeriod} setDashboardPeriod={setDashboardPeriod} />;
   if (section === "profile") return <AccountProfile />;
+  if (section === "appearance") {
+    return (
+      <>
+        <div className="portal-page-head">
+          <div><h2>Brand and Public Content</h2><p className="lead portal-lead">Manage the platform name, logos, announcement marquee and public footer.</p></div>
+        </div>
+        <BrandContentManager />
+      </>
+    );
+  }
   if (!resource) return <SectionView config={config} section={section} routeId={routeId} dashboardPeriod={dashboardPeriod} setDashboardPeriod={setDashboardPeriod} />;
   const title = titleForSection(config, section);
   const text = textForSection(config, section);
@@ -1349,6 +1465,7 @@ function ParentContent({ config }) {
 export default function Portal({ role }) {
   const config = ROLE_CONFIG[role];
   const { user, signOut } = useAuth();
+  const { settings } = useSiteSettings();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -1437,7 +1554,7 @@ export default function Portal({ role }) {
         <div className="portal-sidebar-brand">
           <p className="portal-brand-mark">KLB</p>
           <div>
-            <h2>KLB Learn</h2>
+            <h2>{settings.brand_name}</h2>
             <p className="portal-sidebar-sub">{workspaceLabel}</p>
           </div>
         </div>
@@ -1504,6 +1621,14 @@ export default function Portal({ role }) {
           )}
         </nav>
       </aside>
+      {mobileSidebarOpen ? (
+        <button
+          type="button"
+          className="portal-sidebar-backdrop"
+          aria-label="Close navigation menu"
+          onClick={() => setMobileSidebarOpen(false)}
+        />
+      ) : null}
 
       <div className="portal-main">
                 <div className="klb-topbar-stack">
@@ -1512,8 +1637,8 @@ export default function Portal({ role }) {
             user={user}
             onSignOut={onSignOut}
             onToggleSidebar={() => setMobileSidebarOpen((open) => !open)}
-            searchSlot={<GlobalSearch />}
             utilitySlot={<NotificationsBell />}
+            brandName={settings.brand_name}
           />
         </div>
         <OnboardingBanner />

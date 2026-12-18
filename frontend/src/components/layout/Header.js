@@ -2,8 +2,10 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { site } from "../../data/copy";
 import { useAuth } from "../../context/AuthContext";
+import { useSiteSettings } from "../../context/SiteSettingsContext";
 
 export default function Header() {
+  const { settings } = useSiteSettings();
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const location = useLocation();
@@ -48,8 +50,8 @@ export default function Header() {
     <header className={`site-header ${scrolled ? "is-scrolled" : ""}`}>
       <div className="container header-inner">
         <Link to="/" className="brand" aria-label="KLB Learn home">
-          <img src="/assets/brand/klb-logo-full.png" alt="Kenya Literature Bureau" />
-          <span className="brand-name">KLB Learn</span>
+          <img src={settings.logo_url || "/assets/brand/klb-logo-full.png"} alt={settings.organization_name} />
+          <span className="brand-name">{settings.brand_name}</span>
         </Link>
 
         <button
@@ -85,7 +87,7 @@ export default function Header() {
             ))}
             <li className="nav-mobile-action">
               <button type="button" className="button button-primary nav-mobile-signin" onClick={() => { setMenuOpen(false); navigate(user ? portalPath : "/signin"); }}>
-                {user ? "My portal" : site.accountAction}
+                {user ? "My portal" : settings.account_action_label}
               </button>
             </li>
             {user ? (
@@ -103,7 +105,7 @@ export default function Header() {
           className="button button-primary header-signin"
           onClick={() => navigate(user ? portalPath : "/signin")}
         >
-          {user ? "My portal" : site.accountAction}
+          {user ? "My portal" : settings.account_action_label}
         </button>
       </div>
     </header>

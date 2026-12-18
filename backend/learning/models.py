@@ -701,3 +701,41 @@ class LearnerAchievement(models.Model):
                 fields=["learner", "achievement"], name="unique_learner_achievement"
             )
         ]
+
+
+class SiteSetting(models.Model):
+    brand_name = models.CharField(max_length=120, default="KLB Learn")
+    organization_name = models.CharField(max_length=255, default="Kenya Literature Bureau PLC")
+    account_action_label = models.CharField(max_length=40, default="Sign In")
+    home_heading = models.CharField(max_length=180, default="Learning resources. Practice. Progress.")
+    home_supporting = models.TextField(
+        default="A digital learning space for accessing educational resources and learning activities."
+    )
+    home_primary_cta = models.CharField(max_length=40, default="Sign In")
+    home_secondary_cta = models.CharField(max_length=60, default="Explore Learning Resources")
+    footer_intro = models.TextField(
+        default="A digital learning platform for educational resources and learning activities."
+    )
+    footer_institutional = models.TextField(
+        default="A digital learning service of Kenya Literature Bureau PLC."
+    )
+    support_email = models.EmailField(blank=True)
+    support_phone = models.CharField(max_length=60, blank=True)
+    marquee_text = models.CharField(max_length=500, blank=True)
+    marquee_enabled = models.BooleanField(default=False)
+    logo = models.FileField(upload_to="brand/", blank=True)
+    favicon = models.FileField(upload_to="brand/", blank=True)
+    hero_image = models.FileField(upload_to="brand/", blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Site setting"
+        verbose_name_plural = "Site settings"
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def current(cls):
+        return cls.objects.get_or_create(pk=1)[0]

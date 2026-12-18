@@ -52,7 +52,15 @@ function initials(name) {
     .join("");
 }
 
-export default function PortalCommandBar({ role, user, onSignOut, onToggleSidebar, searchSlot = null, utilitySlot = null }) {
+export default function PortalCommandBar({
+  role,
+  user,
+  onSignOut,
+  onToggleSidebar,
+  searchSlot = null,
+  utilitySlot = null,
+  brandName = "KLB Learn",
+}) {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -106,55 +114,12 @@ export default function PortalCommandBar({ role, user, onSignOut, onToggleSideba
           </svg>
         </button>
         <div className="klb-workspace-label">
-          <span className="klb-workspace-kicker">KLB LEARN</span>
+          <span className="klb-workspace-kicker">{brandName.toUpperCase()}</span>
           <strong>{ROLE_LABELS[role] || "Learning workspace"}</strong>
         </div>
       </div>
 
-      <div className="klb-command-search-wrap">
-        {searchSlot ? (
-          <div className="klb-command-search-slot">{searchSlot}</div>
-        ) : (
-          <>
-            <form className="klb-command-search" role="search" onSubmit={openFirstResult}>
-              <svg className="klb-search-symbol" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-3.5-3.5" />
-              </svg>
-              <label className="sr-only" htmlFor="klb-global-navigation-search">Search your workspace</label>
-              <input
-                id="klb-global-navigation-search"
-                type="search"
-                placeholder="Search pages and tools"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onFocus={() => setSearchOpen(true)}
-                onKeyDown={handleSearchKeyDown}
-                autoComplete="off"
-                aria-expanded={searchOpen && Boolean(query.trim())}
-                aria-controls="klb-command-search-results"
-              />
-              <kbd>Enter</kbd>
-            </form>
-            {searchOpen && query.trim() ? (
-              <div className="klb-command-results" id="klb-command-search-results" role="listbox" aria-label="Matching pages">
-                {entries.length ? entries.map((entry) => (
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected="false"
-                    key={entry.path}
-                    onClick={() => openResult(entry.path)}
-                  >
-                    <span>{entry.label}</span>
-                    <span aria-hidden="true">Open</span>
-                  </button>
-                )) : <p>No matching pages. Try another search.</p>}
-              </div>
-            ) : null}
-          </>
-        )}
-      </div>
+      {searchSlot ? <div className="klb-command-search-slot">{searchSlot}</div> : <div className="klb-commandbar-context">Workspace navigation</div>}
 
       <div className="klb-commandbar-actions">
         {utilitySlot ? <div className="klb-commandbar-utility">{utilitySlot}</div> : null}
