@@ -74,10 +74,6 @@ export default function Header() {
             <span className="site-header-top-sep" aria-hidden="true">|</span>
             <span>Official digital learning platform</span>
           </p>
-          <div className="site-header-top-links">
-            <Link to="/help-support">Help and support</Link>
-            <Link to="/contact">Contact</Link>
-          </div>
         </div>
       </div>
 

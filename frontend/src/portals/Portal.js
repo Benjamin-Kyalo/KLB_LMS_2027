@@ -10,9 +10,7 @@ import { AdminDashboardControls, CourseDetail, CurriculumTree, LearnerHome, Mark
 import PortalCommandBar from "../components/experience/PortalCommandBar";
 import PortalDashboardWelcome from "../components/experience/PortalDashboardWelcome";
 import { useSiteSettings } from "../context/SiteSettingsContext";
-import "./portal-enhancements.css";
-import "./portal-redesign.css";
-import "../klb-unified-palette.css";
+import "../project-clean.css";
 
 const pair = (value, fallback) =>
   Array.isArray(value) ? { title: value[0], text: value[1] } : { title: fallback, text: value || "" };
@@ -467,8 +465,8 @@ const ADMIN_RESOURCES = {
       { name: "message", label: "Announcement text", type: "textarea", required: true },
       { name: "link", label: "Link", type: "text", placeholder: "/learning-resources" },
       { name: "link_label", label: "Link label", type: "text", placeholder: "View resources" },
-      { name: "starts_at", label: "Starts", type: "text", placeholder: "Optional date or leave blank" },
-      { name: "ends_at", label: "Ends", type: "text", placeholder: "Optional date or leave blank" },
+      { name: "starts_at", label: "Starts", type: "datetime-local" },
+      { name: "ends_at", label: "Ends", type: "datetime-local" },
       { name: "is_active", label: "Active", type: "checkbox", default: true },
     ],
     list: ["title","message","link_label","is_active","created_at"],
@@ -479,7 +477,7 @@ const ADMIN_RESOURCES = {
     fields: [
       { name: "title", label: "Title", type: "text", required: true },
       { name: "subtitle", label: "Description", type: "textarea" },
-      { name: "image", label: "Image", type: "file", required: false },
+      { name: "image", label: "Image", type: "file", createRequired: true },
       { name: "link", label: "Link", type: "text", placeholder: "/learning-resources" },
       { name: "link_label", label: "Button label", type: "text", placeholder: "View details" },
       { name: "order_number", label: "Display order", type: "number", default: 0 },
@@ -1010,6 +1008,14 @@ function AdminManager({ resourceKey }) {
     event.preventDefault();
     setSaving(true); setError(""); setNotice("");
     try {
+      if (
+        !editing &&
+        resource.fields.some(
+          (field) => field.createRequired && field.type === "file" && !(form[field.name] instanceof File)
+        )
+      ) {
+        throw new Error("Choose an image before creating this record.");
+      }
       const payload = payloadFor(resource, form, Boolean(editing));
       const hasFiles = resource.fields.some((field) => field.type === "file" && form[field.name] instanceof File);
       let requestPayload = payload;
@@ -1097,6 +1103,7 @@ function AdminManager({ resourceKey }) {
                     <input
                       type="file"
                       accept="image/*"
+                      required={Boolean(field.createRequired && !editing)}
                       onChange={(event) => onChange(field, event.target.files?.[0] || null)}
                     />
                   </label>
@@ -1135,7 +1142,7 @@ function AdminManager({ resourceKey }) {
                   </select>
                 );
               } else {
-                control = <input {...common} type={field.type === "number" ? "number" : field.type === "date" ? "date" : field.type === "password" ? "password" : field.type === "email" ? "email" : "text"} step={field.type === "number" ? "any" : undefined} />;
+                control = <input {...common} type={field.type === "number" ? "number" : field.type === "date" ? "date" : field.type === "datetime-local" ? "datetime-local" : field.type === "password" ? "password" : field.type === "email" ? "email" : "text"} step={field.type === "number" ? "any" : undefined} />;
               }
               return (
                 <label key={field.name} className={`admin-field ${field.type === "textarea" ? "admin-field-full" : ""}`}>

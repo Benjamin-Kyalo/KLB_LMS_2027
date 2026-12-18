@@ -1,6 +1,7 @@
 """Focused tests for the accepted platform improvements."""
 
 import hashlib
+from django.core.files.uploadedfile import SimpleUploadedFile
 from datetime import timedelta
 
 from django.core import mail
@@ -565,6 +566,27 @@ class FeatureTests(TestCase):
 
         public_promotions = self.client.get("/api/promotions/")
         self.assertEqual(public_promotions.status_code, 200)
+
+        promotion_image = SimpleUploadedFile(
+            "promotion.png",
+            b"\x89PNG\r\n\x1a\n",
+            content_type="image/png",
+        )
+        promotion = self.client.post(
+            "/api/admin/promotions/",
+            {
+                "title": "New catalogue",
+                "subtitle": "Explore available learning resources.",
+                "image": promotion_image,
+                "link": "/learning-resources",
+                "link_label": "Browse",
+                "order_number": 1,
+                "is_active": True,
+            },
+            format="multipart",
+        )
+        self.assertEqual(promotion.status_code, 201, promotion.data)
+        self.assertEqual(Promotion.objects.count(), 1)
 
     def test_public_contact_submission(self):
         response = self.client.post(

@@ -7,7 +7,7 @@ import { ToastProvider } from "./components/ui/Feedback";
 import { SiteSettingsProvider } from "./context/SiteSettingsContext";
 import "./styles.css";
 import "./public-redesign.css";
-import "./klb-unified-palette.css";
+import "./project-clean.css";
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 
