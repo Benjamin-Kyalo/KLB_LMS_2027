@@ -6,6 +6,7 @@ import { AuthProvider } from "./context/AuthContext";
 import { ToastProvider } from "./components/ui/Feedback";
 import { SiteSettingsProvider } from "./context/SiteSettingsContext";
 import "./styles.css";
+import "./public-redesign.css";
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 

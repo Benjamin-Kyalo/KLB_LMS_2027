@@ -240,6 +240,32 @@
   background: #fff;
   box-shadow: var(--klb-ui-shadow);
 }
+
+.klb-dashboard-welcome {
+  position: relative;
+  overflow: hidden;
+  min-height: 150px;
+  background:
+    linear-gradient(105deg, #fff 0%, #fff 62%, #edf5f8 62%, #edf5f8 100%);
+}
+
+.klb-dashboard-welcome::after {
+  content: "";
+  position: absolute;
+  right: 5%;
+  bottom: -72px;
+  width: 210px;
+  height: 210px;
+  border: 1px solid rgba(23, 107, 145, 0.16);
+  border-radius: 50%;
+  box-shadow: 0 0 0 28px rgba(23, 107, 145, 0.025), 0 0 0 56px rgba(23, 107, 145, 0.018);
+}
+
+.klb-dashboard-welcome-copy,
+.klb-dashboard-actions {
+  position: relative;
+  z-index: 1;
+}
 .klb-dashboard-welcome-copy { max-width: 660px; }
 .klb-dashboard-eyebrow { margin: 0 0 0.35rem; color: var(--klb-ui-gold); font-size: 0.67rem; font-weight: 800; letter-spacing: 0.12em; }
 .klb-dashboard-welcome h2 { margin: 0 0 0.35rem; color: var(--klb-ui-navy); font-size: clamp(1.25rem, 2vw, 1.7rem); letter-spacing: -0.02em; }

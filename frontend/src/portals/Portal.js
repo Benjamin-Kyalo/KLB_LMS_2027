@@ -8,8 +8,10 @@ import { useDirtyGuard } from "../hooks/useUnsavedChanges";
 import { AccountProfile, NotificationsBell, OnboardingBanner } from "./PortalFeatures";
 import { AdminDashboardControls, CourseDetail, CurriculumTree, LearnerHome, MarkingQueue, ParentTimeline, SchoolWorkflow, ServerDataTable } from "./PortalWorkflows";
 import PortalCommandBar from "../components/experience/PortalCommandBar";
+import PortalDashboardWelcome from "../components/experience/PortalDashboardWelcome";
 import { useSiteSettings } from "../context/SiteSettingsContext";
 import "./portal-enhancements.css";
+import "./portal-redesign.css";
 
 const pair = (value, fallback) =>
   Array.isArray(value) ? { title: value[0], text: value[1] } : { title: fallback, text: value || "" };
@@ -1177,6 +1179,7 @@ function TeacherMarking({ rows, refresh }) {
 }
 
 function SectionView({ config, section, routeId, dashboardPeriod, setDashboardPeriod }) {
+  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
@@ -1216,6 +1219,7 @@ function SectionView({ config, section, routeId, dashboardPeriod, setDashboardPe
       : <OverviewChart data={data} labels={config.summary} base={config.base} role={role} />;
     content = (
       <>
+        <PortalDashboardWelcome role={role} name={user?.full_name} base={config.base} />
         <DashboardSummary data={data} labels={config.summary} base={config.base} role={role} />
         {charts}
         <DashboardDetails data={data} base={config.base} role={role} />

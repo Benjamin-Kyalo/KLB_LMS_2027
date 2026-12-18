@@ -11,7 +11,7 @@ export default function HomePage() {
     <>
       <section className="hero">
         <div className="container hero-grid">
-          <div>
+          <div className="hero-copy">
             <p className="eyebrow">{home.eyebrow}</p>
             <h1>{settings.home_heading || home.heading}</h1>
             <p className="hero-text">{settings.home_supporting || home.supporting}</p>
@@ -23,38 +23,99 @@ export default function HomePage() {
                 {settings.home_secondary_cta || home.secondaryCta}
               </Link>
             </div>
+            <div className="hero-proof" aria-label="KLB Learn experience">
+              <span><strong>Learn</strong><small>Resources and activities</small></span>
+              <span><strong>Practise</strong><small>Assignments and assessments</small></span>
+              <span><strong>Progress</strong><small>Feedback and learning records</small></span>
+            </div>
           </div>
-          <ContentFigure
-            className="hero-figure"
-            src={settings.hero_image_url || "/assets/images/menengai-high-school.jpg"}
-            alt={settings.hero_image_url ? `${settings.organization_name} learning community` : "Learners at Menengai High School"}
-            caption={settings.hero_image_url ? "" : "Learners at Menengai High School."}
-            width={1024}
-            height={683}
-            loading="eager"
-          />
+          <div className="hero-media">
+            <div className="hero-media-accent" aria-hidden="true" />
+            <ContentFigure
+              className="hero-figure"
+              src={settings.hero_image_url || "/assets/images/menengai-high-school.jpg"}
+              alt={settings.hero_image_url ? `${settings.organization_name} learning community` : "Learners at Menengai High School"}
+              caption=""
+              width={1024}
+              height={683}
+              loading="eager"
+            />
+            <div className="hero-float hero-float-resource">
+              <span className="hero-float-icon" aria-hidden="true">K</span>
+              <div><strong>Learning resources</strong><small>Organised by subject</small></div>
+            </div>
+            <div className="hero-float hero-float-progress">
+              <span className="hero-float-icon" aria-hidden="true">✓</span>
+              <div><strong>Track progress</strong><small>Feedback and activities</small></div>
+            </div>
+          </div>
         </div>
       </section>
 
-      <section className="section">
+      <section className="learning-capabilities" aria-label="KLB Learn capabilities">
+        <div className="container capability-grid">
+          {[
+            ["01", "Curated resources", "Organised learning content by level, subject and topic."],
+            ["02", "Role-based workspaces", "Purpose-built journeys for learners, teachers and parents."],
+            ["03", "Assessment and feedback", "Assignments, marking and progress visible in one place."],
+            ["04", "Institutional control", "Govern users, records and publishing through authorised roles."],
+          ].map(([number, title, text]) => (
+            <article className="capability-item" key={number}>
+              <span>{number}</span>
+              <div><h3>{title}</h3><p>{text}</p></div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="learning-categories" aria-labelledby="learning-categories-title">
         <div className="container">
-          <ScrollReveal>
+          <div className="category-heading">
+            <div>
+              <p className="eyebrow">Explore KLB Learn</p>
+              <h2 id="learning-categories-title">Find the right learning area</h2>
+            </div>
+            <Link className="text-link" to="/learning-resources">Browse all resources <span aria-hidden="true">→</span></Link>
+          </div>
+          <div className="category-grid">
+            {[
+              ["01", "Learning resources", "Textbooks, e-books and approved digital materials", "/learning-resources"],
+              ["02", "Learner workspace", "Courses, activities, assignments and progress", "/for-learners"],
+              ["03", "Teacher workspace", "Lessons, marking and learner support", "/for-teachers"],
+              ["04", "School & TVET", "Institutional access and structured learning", "/for-schools"],
+            ].map(([number, title, text, to]) => (
+              <Link className="category-card" to={to} key={number}>
+                <span className="category-number">{number}</span>
+                <h3>{title}</h3>
+                <p>{text}</p>
+                <span className="category-arrow" aria-hidden="true">→</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="platform-metrics" aria-label="KLB Learn platform overview">
+        <div className="container platform-metrics-grid">
+          <article><strong>5</strong><span>Role-based workspaces</span></article>
+          <article><strong>1</strong><span>Connected learning platform</span></article>
+          <article><strong>All</strong><span>Enabled learner activities</span></article>
+        </div>
+      </section>
+
+      <section className="section section-tint learning-platform">
+        <div className="container">
+          <div className="section-heading-major">
+            <p className="eyebrow">Learning without scattered tools</p>
             <h2>{home.introHeading}</h2>
             <p className="lead">{home.introText}</p>
-          </ScrollReveal>
-        </div>
-      </section>
-
-      <section className="section section-tint">
-        <div className="container">
-          <h2>{home.introHeading}</h2>
-          <div className="feature-list">
+          </div>
+          <div className="feature-card-grid">
             {home.features.map((feature) => (
-              <ScrollReveal className="feature-row" key={feature.title}>
-                <div>
-                  <h3>{feature.title}</h3>
-                  <p>{feature.text}</p>
-                </div>
+              <ScrollReveal className="feature-card" key={feature.title}>
+                <span className="feature-card-index" aria-hidden="true">KLB</span>
+                <h3>{feature.title}</h3>
+                <p>{feature.text}</p>
                 <Link className="text-link" to={feature.to}>
                   {feature.link} <span aria-hidden="true">→</span>
                 </Link>

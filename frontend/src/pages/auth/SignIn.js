@@ -36,6 +36,11 @@ export default function SignIn() {
 
   return (
     <div className="auth-shell">
+      <aside className="auth-story" aria-label="KLB Learn introduction">
+        <p className="eyebrow">One learning workspace</p>
+        <h2>Access learning, teaching and progress.</h2>
+        <p>Use the account provided by your institution to open the role-specific KLB Learn workspace.</p>
+      </aside>
       <div className="auth-card">
         <h1>{authCopy.signInHeading}</h1>
         <p className="auth-intro">{authCopy.signInIntro}</p>

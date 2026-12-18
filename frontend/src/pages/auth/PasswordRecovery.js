@@ -33,6 +33,11 @@ export default function PasswordRecovery() {
 
   return (
     <div className="auth-shell">
+      <aside className="auth-story" aria-label="Account recovery">
+        <p className="eyebrow">Account support</p>
+        <h2>Recover access securely.</h2>
+        <p>Recovery links are delivered only when email delivery is configured for this learning platform.</p>
+      </aside>
       <div className="auth-card">
         <h1>{authCopy.recoveryHeading}</h1>
         <p className="auth-intro">{authCopy.recoveryText}</p>
