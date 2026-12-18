@@ -129,15 +129,7 @@ img {
 }
 
 .hero::before {
-  content: "";
-  position: absolute;
-  width: 320px;
-  height: 320px;
-  right: -180px;
-  top: -220px;
-  border: 1px solid rgba(35, 121, 169, 0.16);
-  border-radius: 50%;
-  box-shadow: 0 0 0 48px rgba(35, 121, 169, 0.025), 0 0 0 96px rgba(35, 121, 169, 0.018);
+  content: none;
 }
 
 .hero-grid {
@@ -177,20 +169,7 @@ img {
 }
 
 .hero-figure::after {
-  content: "LEARNING · ASSESSMENT · PROGRESS";
-  position: absolute;
-  left: 18px;
-  bottom: 18px;
-  max-width: calc(100% - 36px);
-  padding: 0.6rem 0.8rem;
-  border: 1px solid rgba(255, 255, 255, 0.62);
-  border-radius: 6px;
-  background: rgba(16, 45, 68, 0.88);
-  color: #fff;
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.09em;
-  backdrop-filter: blur(8px);
+  content: none;
 }
 
 .learning-capabilities {
@@ -258,7 +237,6 @@ img {
   align-items: flex-start;
   padding: 1.5rem;
   border: 1px solid var(--border-soft);
-  border-top: 3px solid var(--primary-blue);
   border-radius: 10px;
   background: #fff;
   box-shadow: 0 12px 28px rgba(21, 55, 90, 0.055);
@@ -374,6 +352,38 @@ img {
 :focus-visible {
   outline: 3px solid var(--blue);
   outline-offset: 3px;
+}
+
+.premium-cursor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 9999;
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgba(16, 42, 67, 0.72);
+  border-radius: 50%;
+  pointer-events: none;
+  transition: width 140ms ease, height 140ms ease, margin 140ms ease, background 140ms ease;
+}
+
+.premium-cursor.is-active {
+  width: 22px;
+  height: 22px;
+  margin: -4px 0 0 -4px;
+  background: rgba(20, 125, 122, 0.08);
+}
+
+.is-spotlighted {
+  border-color: #aabfba !important;
+  box-shadow: 0 12px 28px rgba(16,42,67,0.07);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .premium-cursor {
+    display: none;
+  }
 }
 
 .skip-link {
@@ -652,7 +662,6 @@ img {
   margin: 0;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-top: 5px solid var(--green);
   border-radius: var(--radius);
   background: #fff;
   box-shadow: var(--shadow);
@@ -787,7 +796,6 @@ img {
 .class-grid article {
   padding: 1.25rem;
   border: 1px solid var(--line);
-  border-top: 3px solid var(--green);
   border-radius: var(--radius);
   background: #fff;
 }
@@ -1025,7 +1033,6 @@ legend {
   margin-top: 1.25rem;
   padding: 1.5rem;
   border: 1px solid var(--line);
-  border-top: 4px solid var(--blue);
   border-radius: var(--radius);
   background: #fff;
 }
@@ -1082,7 +1089,6 @@ legend {
   width: min(100% - 2rem, 440px);
   padding: 2rem;
   border: 1px solid var(--line);
-  border-top: 4px solid var(--green);
   border-radius: var(--radius);
   background: #fff;
   box-shadow: var(--shadow);
@@ -1387,6 +1393,16 @@ legend {
   font-size: 1.25rem;
   cursor: pointer;
   box-shadow: var(--shadow);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(10px);
+  transition: opacity 180ms ease, transform 180ms ease, visibility 180ms ease;
+}
+
+.back-to-top.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
 }
 
 .back-to-top:hover {

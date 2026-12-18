@@ -16,6 +16,7 @@ from learning.models import (
     CalendarEvent,
     Course,
     CourseCompetency,
+    ContactMessage,
     CurriculumCompetency,
     Discussion,
     FeedbackTemplate,
@@ -529,6 +530,22 @@ class FeatureTests(TestCase):
             format="json",
         )
         self.assertEqual(post.status_code, 201)
+
+    def test_public_contact_submission(self):
+        response = self.client.post(
+            "/api/contact/",
+            {
+                "name": "Test Visitor",
+                "email": "visitor@example.com",
+                "phone": "254700000000",
+                "topic": "general",
+                "message": "Please provide information about the digital learning catalogue.",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(ContactMessage.objects.count(), 1)
+        self.assertEqual(ContactMessage.objects.get().email, "visitor@example.com")
 
     def test_public_and_admin_site_settings(self):
         public_before = self.client.get("/api/site-settings/")

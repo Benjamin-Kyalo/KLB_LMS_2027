@@ -31,6 +31,7 @@ from learning.models import (
     Course,
     CourseCompetency,
     CurriculumCompetency,
+    ContactMessage,
     Discussion,
     DiscussionPost,
     Enrollment,
@@ -577,6 +578,37 @@ class AdminSiteSettingView(APIView):
             after=serializer.data,
         )
         return Response(serializer.data)
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def contact_submission(request):
+    name = str(request.data.get("name", "")).strip()
+    email = str(request.data.get("email", "")).strip()
+    phone = str(request.data.get("phone", "")).strip()
+    topic = str(request.data.get("topic", ContactMessage.Topic.GENERAL)).strip()
+    message = str(request.data.get("message", "")).strip()
+
+    if len(name) < 2:
+        return Response({"name": ["Enter your full name."]}, status=status.HTTP_400_BAD_REQUEST)
+    if len(email) > 254 or "@" not in email:
+        return Response({"email": ["Enter a valid email address."]}, status=status.HTTP_400_BAD_REQUEST)
+    if topic not in ContactMessage.Topic.values:
+        topic = ContactMessage.Topic.GENERAL
+    if len(message) < 10:
+        return Response({"message": ["Enter a message of at least 10 characters."]}, status=status.HTTP_400_BAD_REQUEST)
+
+    ContactMessage.objects.create(
+        name=name[:120],
+        email=email[:254],
+        phone=phone[:40],
+        topic=topic,
+        message=message,
+    )
+    return Response(
+        {"detail": "Thank you. Your message has been received. KLB will review it for the appropriate team."},
+        status=status.HTTP_201_CREATED,
+    )
 
 
 class ProfileView(APIView):

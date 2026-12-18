@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import BackToTop from "./components/common/BackToTop";
 import ProtectedRoute from "./components/common/ProtectedRoute";
@@ -23,6 +23,7 @@ import ResetPassword from "./pages/auth/ResetPassword";
 import SignIn from "./pages/auth/SignIn";
 import Portal, { defaultPortalPath } from "./portals/Portal";
 import { useSiteSettings } from "./context/SiteSettingsContext";
+import InteractionEnhancements from "./components/common/InteractionEnhancements";
 
 function PortalRedirect() {
   const { user, loading } = useAuth();
@@ -35,8 +36,29 @@ function App() {
   const { settings } = useSiteSettings();
   const isPortal = location.pathname.startsWith("/portal");
 
+  useEffect(() => {
+    const onDocumentClick = (event) => {
+      const link = event.target.closest('a[href^="#"]');
+      if (!link) return;
+      const id = link.getAttribute("href").slice(1);
+      const target = document.getElementById(id);
+      if (!target) return;
+      event.preventDefault();
+      target.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+        block: "start",
+      });
+      window.history.replaceState(null, "", `#${id}`);
+    };
+    document.addEventListener("click", onDocumentClick);
+    return () => document.removeEventListener("click", onDocumentClick);
+  }, []);
+
   return (
     <>
+      <InteractionEnhancements key={location.pathname} />
       <SkipLink />
       {!isPortal ? <Header /> : null}
       {!isPortal && settings.marquee_enabled && settings.marquee_text ? (

@@ -14,7 +14,7 @@ function asRows(data) {
 }
 
 function pretty(value) {
-  if (value === null || value === undefined || value === "") return "—";
+  if (value === null || value === undefined || value === "") return "Not available";
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value).replaceAll("_", " ");
@@ -372,7 +372,7 @@ export function MarkingQueue({ rows = [], refresh }) {
           {current.submission_text ? <div className="submission-text"><p className="eyebrow">Learner response</p><p>{current.submission_text}</p></div> : null}
           {current.submission_file_url ? <p><a href={current.submission_file_url} target="_blank" rel="noreferrer">Open submitted file</a></p> : null}
           <div className="account-form">
-            <label>Grade (maximum {current.assignment_detail?.max_marks ?? "—"})
+            <label>Grade (maximum {current.assignment_detail?.max_marks ?? "not set"})
               <input type="number" min="0" max={current.assignment_detail?.max_marks || undefined} value={form.grade} onChange={(e) => setForm((f) => ({ ...f, grade: e.target.value }))} />
             </label>
             <label>Feedback
@@ -541,7 +541,7 @@ export function SchoolWorkflow() {
                 <td>{item.teacher_name}<small className="muted">{item.teacher_email}</small></td>
                 <td>{item.course_title}</td>
                 <td><span className="status-pill">{item.is_active ? "Active" : "Inactive"}</span></td>
-                <td>{item.assigned_at ? new Date(item.assigned_at).toLocaleDateString() : "—"}</td>
+                <td>{item.assigned_at ? new Date(item.assigned_at).toLocaleDateString() : "Not available"}</td>
               </tr>
             ))}
           </tbody></table></div>

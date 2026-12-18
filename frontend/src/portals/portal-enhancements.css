@@ -250,8 +250,7 @@
 }
 
 .klb-dashboard-welcome::after {
-  content: "";
-  position: absolute;
+  content: none;
   right: 5%;
   bottom: -72px;
   width: 210px;

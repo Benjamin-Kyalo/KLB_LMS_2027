@@ -12,6 +12,7 @@ import PortalDashboardWelcome from "../components/experience/PortalDashboardWelc
 import { useSiteSettings } from "../context/SiteSettingsContext";
 import "./portal-enhancements.css";
 import "./portal-redesign.css";
+import "../klb-unified-palette.css";
 
 const pair = (value, fallback) =>
   Array.isArray(value) ? { title: value[0], text: value[1] } : { title: fallback, text: value || "" };
@@ -509,7 +510,7 @@ function hasSummaryLabel(key, labels) {
   return Object.prototype.hasOwnProperty.call(labels, key);
 }
 function displayValue(value) {
-  if (value === null || value === undefined || value === "") return "—";
+  if (value === null || value === undefined || value === "") return "Not available";
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "object") {
     try { return JSON.stringify(value); } catch { return String(value); }
@@ -517,7 +518,7 @@ function displayValue(value) {
   return String(value);
 }
 function formatDate(value) {
-  if (!value) return "—";
+  if (!value) return "Not available";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
   return d.toLocaleString();

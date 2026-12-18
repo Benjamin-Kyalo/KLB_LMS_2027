@@ -35,6 +35,7 @@ urlpatterns = [
     path("public/resources/<int:pk>/", views.PublicResourceDetailView.as_view(), name="public-resource-detail"),
     path("public/subjects/", views.PublicSubjectsView.as_view(), name="public-subjects"),
     path("site-settings/", views.public_site_settings, name="public-site-settings"),
+    path("contact/", views.contact_submission, name="contact-submission"),
 
     # Learner portal
     path("learner/dashboard/", views.LearnerDashboardView.as_view(), name="learner-dashboard"),

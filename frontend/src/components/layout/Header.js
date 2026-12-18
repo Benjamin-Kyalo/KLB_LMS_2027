@@ -7,6 +7,7 @@ import { useSiteSettings } from "../../context/SiteSettingsContext";
 export default function Header() {
   const { settings } = useSiteSettings();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [audienceOpen, setAudienceOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -16,6 +17,7 @@ export default function Header() {
 
   useEffect(() => {
     setMenuOpen(false);
+    setAudienceOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -30,6 +32,7 @@ export default function Header() {
     const onKeyDown = (event) => {
       if (event.key === "Escape") {
         setMenuOpen(false);
+        setAudienceOpen(false);
         toggleRef.current?.focus();
       }
     };
@@ -46,12 +49,44 @@ export default function Header() {
     };
   }, [menuOpen]);
 
+  useEffect(() => {
+    if (!audienceOpen) return undefined;
+    const closeOutside = (event) => {
+      if (navRef.current?.contains(event.target)) return;
+      setAudienceOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") {
+        setAudienceOpen(false);
+        navRef.current?.querySelector(".nav-audience-toggle")?.focus();
+      }
+    };
+    document.addEventListener("mousedown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [audienceOpen]);
+
   return (
     <header className={`site-header ${scrolled ? "is-scrolled" : ""}`}>
+      <div className="header-utility">
+        <div className="container header-utility-inner">
+          <span>{settings.organization_name}</span>
+          <div className="header-utility-links">
+            <Link to="/help-support">Help and support</Link>
+            <Link to="/contact">Contact KLB</Link>
+          </div>
+        </div>
+      </div>
       <div className="container header-inner">
         <Link to="/" className="brand" aria-label="KLB Learn home">
           <img src={settings.logo_url || "/assets/brand/klb-logo-full.png"} alt={settings.organization_name} />
-          <span className="brand-name">{settings.brand_name}</span>
+          <span className="brand-copy">
+            <strong>{settings.brand_name}</strong>
+            <small>Digital learning</small>
+          </span>
         </Link>
 
         <button
@@ -73,18 +108,48 @@ export default function Header() {
           aria-label="Primary navigation"
         >
           <ul>
-            {site.navigation.map((item) => (
-              <li key={item.to}>
-                <NavLink
-                  to={item.to}
-                  end={item.to === "/"}
-                  className={({ isActive }) => (isActive ? "nav-link is-active" : "nav-link")}
-                  onClick={() => setMenuOpen(false)}
-                >
-                  {item.label}
-                </NavLink>
-              </li>
-            ))}
+            <li>
+              <NavLink to="/" end className={({ isActive }) => (isActive ? "nav-link is-active" : "nav-link")} onClick={() => setMenuOpen(false)}>Home</NavLink>
+            </li>
+            <li>
+              <NavLink to="/about" className={({ isActive }) => (isActive ? "nav-link is-active" : "nav-link")} onClick={() => setMenuOpen(false)}>About</NavLink>
+            </li>
+            <li>
+              <NavLink to="/learning-resources" className={({ isActive }) => (isActive ? "nav-link is-active" : "nav-link")} onClick={() => setMenuOpen(false)}>Resources</NavLink>
+            </li>
+            <li className={`nav-audience ${audienceOpen ? "is-open" : ""}`}>
+              <button
+                type="button"
+                className="nav-link nav-audience-toggle"
+                aria-expanded={audienceOpen}
+                aria-haspopup="true"
+                onClick={() => setAudienceOpen((open) => !open)}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    setAudienceOpen(true);
+                    window.requestAnimationFrame(() => {
+                      navRef.current?.querySelector(".nav-audience-menu a")?.focus();
+                    });
+                  }
+                }}
+              >
+                For you <span aria-hidden="true">⌄</span>
+              </button>
+              <ul className="nav-audience-menu" aria-label="Audience navigation">
+                <li><Link to="/for-learners" onClick={() => { setAudienceOpen(false); setMenuOpen(false); }}>Learners</Link></li>
+                <li><Link to="/for-teachers" onClick={() => { setAudienceOpen(false); setMenuOpen(false); }}>Teachers</Link></li>
+                <li><Link to="/for-parents" onClick={() => { setAudienceOpen(false); setMenuOpen(false); }}>Parents</Link></li>
+                <li><Link to="/for-schools" onClick={() => { setAudienceOpen(false); setMenuOpen(false); }}>Schools</Link></li>
+                <li><Link to="/for-tvet" onClick={() => { setAudienceOpen(false); setMenuOpen(false); }}>TVET</Link></li>
+              </ul>
+            </li>
+            <li>
+              <NavLink to="/help-support" className={({ isActive }) => (isActive ? "nav-link is-active" : "nav-link")} onClick={() => setMenuOpen(false)}>Help</NavLink>
+            </li>
+            <li>
+              <NavLink to="/contact" className={({ isActive }) => (isActive ? "nav-link is-active" : "nav-link")} onClick={() => setMenuOpen(false)}>Contact</NavLink>
+            </li>
             <li className="nav-mobile-action">
               <button type="button" className="button button-primary nav-mobile-signin" onClick={() => { setMenuOpen(false); navigate(user ? portalPath : "/signin"); }}>
                 {user ? "My portal" : settings.account_action_label}

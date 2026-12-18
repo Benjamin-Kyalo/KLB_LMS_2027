@@ -475,6 +475,29 @@ class PasswordResetToken(models.Model):
         return f"Password reset for {self.user.email}"
 
 
+class ContactMessage(models.Model):
+    class Topic(models.TextChoices):
+        GENERAL = "general", "General enquiry"
+        ACCOUNT = "account", "Platform access"
+        PUBLICATION = "publication", "Publication or resource"
+        SUPPORT = "support", "Technical support"
+
+    name = models.CharField(max_length=120)
+    email = models.EmailField()
+    phone = models.CharField(max_length=40, blank=True)
+    topic = models.CharField(max_length=20, choices=Topic.choices, default=Topic.GENERAL)
+    message = models.TextField()
+    status = models.CharField(max_length=20, default="new")
+    created_at = models.DateTimeField(auto_now_add=True)
+    replied_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.name} - {self.topic}"
+
+
 class TeachingAssignment(models.Model):
     """Links a teacher to a class/course within an institution."""
 

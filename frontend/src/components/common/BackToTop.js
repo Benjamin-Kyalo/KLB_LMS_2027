@@ -10,12 +10,10 @@ export default function BackToTop() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  if (!show) return null;
-
   return (
     <button
       type="button"
-      className="back-to-top"
+      className={`back-to-top ${show ? "is-visible" : ""}`}
       onClick={() =>
         window.scrollTo({
           top: 0,

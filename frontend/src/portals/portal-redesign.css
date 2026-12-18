@@ -225,10 +225,7 @@
 }
 
 .klb-dashboard-welcome::after {
-  right: 5%;
-  bottom: -94px;
-  border-color: rgba(255,255,255,0.16);
-  box-shadow: 0 0 0 34px rgba(255,255,255,0.025), 0 0 0 68px rgba(255,255,255,0.018);
+  content: none;
 }
 
 .klb-dashboard-eyebrow {
@@ -306,14 +303,7 @@
 }
 
 .summary-card::after {
-  content: "";
-  position: absolute;
-  right: -28px;
-  bottom: -38px;
-  width: 86px;
-  height: 86px;
-  border: 1px solid #dbe8e3;
-  border-radius: 50%;
+  content: none;
 }
 
 .summary-card strong {

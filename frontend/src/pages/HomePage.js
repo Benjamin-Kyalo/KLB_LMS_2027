@@ -95,14 +95,6 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="platform-metrics" aria-label="KLB Learn platform overview">
-        <div className="container platform-metrics-grid">
-          <article><strong>5</strong><span>Role-based workspaces</span></article>
-          <article><strong>1</strong><span>Connected learning platform</span></article>
-          <article><strong>All</strong><span>Enabled learner activities</span></article>
-        </div>
-      </section>
-
       <section className="section section-tint learning-platform">
         <div className="container">
           <div className="section-heading-major">
